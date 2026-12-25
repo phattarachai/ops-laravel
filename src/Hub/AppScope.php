@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phattarachai\OpsLaravel\Hub;
 
 use Closure;
+use Phattarachai\OpsLaravel\Enums\Mode;
 use Phattarachai\OpsLaravel\Models\MonitoredApp;
 
 /**
@@ -27,6 +28,12 @@ final class AppScope
     public static function isRemote(): bool
     {
         return self::$app !== null && self::$app !== AppKey::OWN;
+    }
+
+    /** How many minutes later than the hub's own the telemetry in scope is stored. */
+    public static function lagMinutes(): int
+    {
+        return Mode::isHub() && self::$app !== AppKey::OWN ? AppDrain::LAG_MINUTES : 0;
     }
 
     /**

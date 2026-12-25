@@ -26,14 +26,19 @@ final class ArraySharedStore implements SharedStore
         $this->beats[$app] = $manifest;
     }
 
+    public function lastBeat(string $app): array
+    {
+        return $this->beats[$app] ?? [];
+    }
+
     public function beats(): array
     {
         return $this->beats;
     }
 
-    public function takeDropped(string $app): int
+    public function takeDropped(string $app): DroppedWrites
     {
-        return 0;
+        return new DroppedWrites;
     }
 
     public function forget(string $app): void

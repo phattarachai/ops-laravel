@@ -66,10 +66,13 @@ final class RollupCommand extends Command
 
     private function drainApps(CarbonImmutable $to, AppHealthProbe $health): int
     {
+        $drain = app(AppDrain::class);
+
         try {
-            $rolled = app(AppDrain::class)->drain($to);
+            $rolled = $drain->drain($to);
         } catch (Throwable $exception) {
             report($exception);
+            rescue(fn () => $drain->recordOutage($to));
             $health->publishBuffer(readable: false);
 
             return 0;

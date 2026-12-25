@@ -26,14 +26,14 @@ class QueueSampleStreamRollup extends EntryStreamRollup
                 'bucket' => $minute,
                 'connection' => (string) $this->text($entry['connection'], 64),
                 'queue' => (string) $this->text($entry['queue']),
-                'size' => (int) ($entry['size'] ?? 0),
-                'pending' => $entry['pending'] ?? null,
-                'delayed' => $entry['delayed'] ?? null,
-                'reserved' => $entry['reserved'] ?? null,
-                'oldest_wait_seconds' => $entry['oldest_wait_seconds'] ?? null,
+                'size' => $this->integer($entry['size'] ?? null) ?? 0,
+                'pending' => $this->integer($entry['pending'] ?? null),
+                'delayed' => $this->integer($entry['delayed'] ?? null),
+                'reserved' => $this->integer($entry['reserved'] ?? null),
+                'oldest_wait_seconds' => $this->integer($entry['oldest_wait_seconds'] ?? null),
             ])
             ->keyBy(fn (array $row): string => "{$row['connection']}|{$row['queue']}");
 
-        QueueSample::query()->upsert($rows->values()->all(), ['bucket', 'connection', 'queue', 'app'], QueueSampler::DEPTHS);
+        $this->writeRows($rows, fn (array $rows): int => QueueSample::query()->upsert($rows, ['bucket', 'connection', 'queue', 'app'], QueueSampler::DEPTHS));
     }
 }

@@ -9,6 +9,7 @@ use Phattarachai\OpsCore\Alerts\ProbeLevel;
 use Phattarachai\OpsCore\Alerts\RuleType;
 use Phattarachai\OpsLaravel\Alerts\Channels\IncidentMail;
 use Phattarachai\OpsLaravel\Alerts\DefaultRules;
+use Phattarachai\OpsLaravel\Hub\DroppedWrites;
 use Phattarachai\OpsLaravel\Hub\SharedStore;
 use Phattarachai\OpsLaravel\Models\Incident;
 use Phattarachai\OpsLaravel\Models\MonitoredApp;
@@ -39,12 +40,6 @@ function failJobs(string $app, int $times): void
     }
 }
 
-function hubAlertsAt(string $time): void
-{
-    rollupAt($time);
-    test()->artisan('ops:alerts')->assertSuccessful();
-}
-
 /** @return array<string, string> app => status */
 function incidentsByApp(): array
 {
@@ -56,7 +51,7 @@ it('alerts on each app by itself and names it in the notice', function (): void 
     failJobs('shop', 2);
     failJobs('blog', 1);
 
-    hubAlertsAt('2026-10-08 10:16:02');
+    hubAlertsAt('2026-10-08 10:17:02');
 
     expect(incidentsByApp())->toBe(['shop' => 'open']);
     Mail::assertSent(IncidentMail::class, fn (IncidentMail $mail): bool => str_contains($mail->envelope()->subject, 'Job failures · shop'));
@@ -67,8 +62,8 @@ it('opens one incident per app for the same job failing in two apps', function (
     failJobs('shop', 2);
     failJobs('blog', 2);
 
-    hubAlertsAt('2026-10-08 10:16:02');
     hubAlertsAt('2026-10-08 10:17:02');
+    hubAlertsAt('2026-10-08 10:18:02');
 
     expect(incidentsByApp())->toBe(['blog' => 'open', 'shop' => 'open'])
         ->and(Incident::query()->pluck('key')->unique()->all())->toBe(['App\Jobs\Sync']);
@@ -79,7 +74,7 @@ it('adds the apps up for a rule on all of them', function (): void {
     failJobs('shop', 1);
     failJobs('blog', 1);
 
-    hubAlertsAt('2026-10-08 10:16:02');
+    hubAlertsAt('2026-10-08 10:17:02');
 
     expect(incidentsByApp())->toBe(['all' => 'open'])
         ->and(Incident::query()->sole()->last_value)->toBe(2.0);
@@ -89,10 +84,10 @@ it('resolves what a rule had open for an app it no longer covers', function (): 
     $rule = hubRule();
     failJobs('shop', 2);
     failJobs('blog', 2);
-    hubAlertsAt('2026-10-08 10:16:02');
+    hubAlertsAt('2026-10-08 10:17:02');
 
     $rule->update(['app' => 'blog']);
-    hubAlertsAt('2026-10-08 10:17:02');
+    hubAlertsAt('2026-10-08 10:18:02');
 
     expect(incidentsByApp())->toBe(['blog' => 'open', 'shop' => 'resolved']);
 });
@@ -138,7 +133,7 @@ it('blames the buffer, not the apps, when the hub cannot read it', function (): 
 
 it('warns about an app that dropped telemetry', function (): void {
     $store = new FaultyStore;
-    $store->dropped = 7;
+    $store->droppedWrites = new DroppedWrites(7, now()->toImmutable(), now()->toImmutable());
     $this->app->instance(SharedStore::class, $store);
     beatFrom('shop');
 
@@ -187,4 +182,27 @@ it('forgets a retired app', function (): void {
         ->and(ProbeState::query()->where('app', 'shop')->count())->toBe(0);
 
     $this->artisan('ops:forget-app', ['app' => 'shop'])->assertFailed();
+});
+
+it('keeps the worst reading of a key several apps share, for a rule on all of them', function (array $levels): void {
+    hubRule(['name' => 'Disk', 'type' => RuleType::State, 'signal' => 'disk.free', 'app' => 'all', 'threshold' => 0]);
+
+    foreach ($levels as $app => $level) {
+        beatFrom($app);
+        sendFrom($app, 'prb', ['signal' => 'disk.free', 'key' => '/', 'level' => $level, 'message' => "{$app} disk", 'observed_ms' => (int) now()->getTimestampMs()]);
+    }
+
+    hubAlertsAt('2026-10-08 10:17:02');
+
+    expect(Incident::query()->sole()->severity->value)->toBe('critical');
+})->with([[['shop' => 'critical', 'blog' => 'ok']], [['shop' => 'ok', 'blog' => 'critical']]]);
+
+it('judges an app by the minutes it has stored, down to a window of one minute', function (): void {
+    hubRule(['signal' => 'login.odd', 'window_seconds' => 60, 'threshold' => 3]);
+    beatFrom('shop');
+    app(SharedStore::class)->buffer('shop')->add('sig', now(), ['login.odd|ip#c' => 3]);
+
+    hubAlertsAt('2026-10-08 10:17:02');
+
+    expect(incidentsByApp())->toBe(['shop' => 'open']);
 });

@@ -14,14 +14,19 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
-    /** @var array<string, list<string>> table => the columns of its unique key, before `app` */
+    /**
+     * The ledger comes first, as in `ops:rollup`: the other way round, a rollup during the migration
+     * and the migration would each wait for a table the other has locked.
+     *
+     * @var array<string, list<string>> table => the columns of its unique key, before `app`
+     */
     private const array UNIQUE_KEYS = [
+        'ops_rollup_ledger' => ['stream', 'bucket'],
         'ops_http_rollups' => ['grain', 'bucket', 'route', 'method', 'status', 'segment'],
         'ops_http_user_rollups' => ['bucket', 'route', 'user_id'],
         'ops_outgoing_rollups' => ['grain', 'bucket', 'endpoint', 'method', 'status', 'outcome'],
         'ops_signal_rollups' => ['bucket', 'signal', 'key'],
         'ops_signal_values' => ['bucket', 'signal', 'key', 'field', 'value'],
-        'ops_rollup_ledger' => ['stream', 'bucket'],
         'ops_probe_states' => ['signal', 'key'],
         'ops_slow_queries' => ['bucket', 'hash'],
         'ops_cache_rollups' => ['bucket', 'key'],
@@ -74,6 +79,8 @@ return new class extends Migration
             $table->timestamp('rolled_until')->nullable();
             $table->unsignedBigInteger('dropped')->default(0);
             $table->timestamp('dropped_at')->nullable();
+            $table->json('gaps')->nullable();
+            $table->json('failed_minutes')->nullable();
             $table->timestamps();
         });
     }

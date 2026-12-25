@@ -17,16 +17,29 @@ use Throwable;
  * `sizes` holds bytes per minute and `bytes` their sum, recounted when a minute opens (which also
  * leaves out minutes that expired) and before a write is dropped. Minutes are named in UTC, since
  * each app has its own timezone.
+ *
+ * A write that failed is not kept, only counted: the next one to succeed tells the hub how many
+ * there were and when, which a process that ends first (a php-fpm request, say) never does.
  */
 final class RedisSharedBuffer implements MinuteBuffer
 {
     /** The minute hash's own size; counters always carry a `#`, so it cannot collide. */
     private const string SIZE_FIELD = '@';
 
-    /** After a failed write, how long this process stops trying: a hung Redis costs one timeout. */
-    private const int BACK_OFF_SECONDS = 5;
+    private const string COUNT_DROPPED = <<<'LUA'
+        local function dropped(key, count, from, to, ttl)
+            local first, last = redis.call('HGET', key, 'from'), redis.call('HGET', key, 'to')
+            redis.call('HINCRBY', key, 'count', count)
+            redis.call('HSET', key, 'from', first and first < from and first or from)
+            redis.call('HSET', key, 'to', last and last > to and last or to)
+            redis.call('EXPIRE', key, ttl)
+        end
 
-    private const string ADD = <<<'LUA'
+        LUA;
+
+    private const string REPORT_UNSENT = self::COUNT_DROPPED.'dropped(KEYS[1], ARGV[1], ARGV[2], ARGV[3], ARGV[4])';
+
+    private const string ADD = self::COUNT_DROPPED.<<<'LUA'
         local ttl, max, minute, cutoff = ARGV[1], tonumber(ARGV[2]), ARGV[3], ARGV[4]
 
         local function recount()
@@ -43,7 +56,7 @@ final class RedisSharedBuffer implements MinuteBuffer
         end
 
         if tonumber(redis.call('GET', KEYS[5]) or '0') >= max and recount() >= max then
-            redis.call('INCR', KEYS[6])
+            dropped(KEYS[6], 1, minute, minute, ttl)
             return 0
         end
 
@@ -96,10 +109,15 @@ final class RedisSharedBuffer implements MinuteBuffer
 
     private float $retryAt = 0.0;
 
+    /** @var array{count: int, from: string, to: string}|null failed writes the hub has not been told about */
+    private ?array $unsent = null;
+
     public function __construct(
         private readonly string $app,
         private readonly int $ttlSeconds = 10800,
         private readonly int $maxBytes = 16 * 1024 * 1024,
+        /** After a failed write, how long this instance stops trying: a hung Redis costs one wait. */
+        private readonly float $backOffSeconds = 5,
     ) {}
 
     public static function droppedKey(string $app): string
@@ -110,6 +128,8 @@ final class RedisSharedBuffer implements MinuteBuffer
     public function add(string $stream, DateTimeInterface $at, array $increments, array $maxima = [], array $members = []): void
     {
         if (microtime(true) < $this->retryAt) {
+            $this->countUnsent($at);
+
             return;
         }
 
@@ -129,10 +149,13 @@ final class RedisSharedBuffer implements MinuteBuffer
                 ...$members,
             ]);
         } catch (Throwable $exception) {
-            $this->retryAt = microtime(true) + self::BACK_OFF_SECONDS;
+            $this->retryAt = microtime(true) + $this->backOffSeconds;
+            $this->countUnsent($at);
 
             throw $exception;
         }
+
+        $this->reportUnsent();
     }
 
     public function read(string $stream, DateTimeInterface $minute): MinuteData
@@ -152,6 +175,27 @@ final class RedisSharedBuffer implements MinuteBuffer
     public function forget(string $stream, DateTimeInterface $minute): void
     {
         SharedConnection::script(self::FORGET, array_slice($this->keys($stream, $minute), 0, 5), [$this->minute($minute->getTimestamp())]);
+    }
+
+    private function countUnsent(DateTimeInterface $at): void
+    {
+        $minute = $this->minute($at->getTimestamp());
+
+        $this->unsent = [
+            'count' => ($this->unsent['count'] ?? 0) + 1,
+            'from' => min($this->unsent['from'] ?? $minute, $minute),
+            'to' => max($this->unsent['to'] ?? $minute, $minute),
+        ];
+    }
+
+    private function reportUnsent(): void
+    {
+        if ($this->unsent === null) {
+            return;
+        }
+
+        SharedConnection::script(self::REPORT_UNSENT, [self::droppedKey($this->app)], [...array_values($this->unsent), $this->ttlSeconds]);
+        $this->unsent = null;
     }
 
     /** @return list<string> the keys the scripts take, in their order */

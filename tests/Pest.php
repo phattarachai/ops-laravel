@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Phattarachai\OpsLaravel\Hub\SharedStore;
 use Phattarachai\OpsLaravel\Tests\TestCase;
 
@@ -12,6 +13,12 @@ function rollupAt(string $time): void
 {
     test()->travelTo(CarbonImmutable::parse($time));
     test()->artisan('ops:rollup')->assertSuccessful();
+}
+
+function hubAlertsAt(string $time): void
+{
+    rollupAt($time);
+    test()->artisan('ops:alerts')->assertSuccessful();
 }
 
 /** Write as a recorder app would, straight into its shared buffer: `['c' => 1]` counters or whole entries. */
@@ -30,4 +37,12 @@ function beatFrom(string $app, array $manifest = []): void
 function runEntry(string $uid, array $overrides = []): array
 {
     return ['uid' => str_pad($uid, 26, '0'), 'task' => 'backup', 'expression' => '0 * * * *', 'status' => 'success', 'started_ms' => (int) now()->getTimestampMs(), 'finished_ms' => (int) now()->getTimestampMs() + 500, 'duration_ms' => 500, ...$overrides];
+}
+
+/** Make the database refuse the job runs of one queue, as a column would refuse a value it cannot hold. */
+function refuseJobsOn(string $queue): void
+{
+    DB::statement(DB::getDriverName() === 'sqlite'
+        ? "create trigger refuse_jobs before insert on ops_job_runs when new.queue = '{$queue}' begin select raise(abort, 'refused'); end"
+        : "alter table ops_job_runs add constraint refuse_jobs check (queue <> '{$queue}')");
 }

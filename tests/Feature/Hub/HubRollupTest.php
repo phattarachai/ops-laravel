@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Route;
@@ -19,9 +20,12 @@ use Phattarachai\OpsLaravel\Models\QueueSample;
 use Phattarachai\OpsLaravel\Models\RequestRollup;
 use Phattarachai\OpsLaravel\Models\ScheduleRun;
 use Phattarachai\OpsLaravel\Models\SignalRollup;
+use Phattarachai\OpsLaravel\Support\OpsContext;
 use Phattarachai\OpsLaravel\Tests\Fixtures\FaultyStore;
 use Phattarachai\OpsLaravel\Tests\Fixtures\RecordedJob;
 use Phattarachai\OpsLaravel\Tests\TestCase;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\NullOutput;
 
 beforeEach(function (): void {
     $this->bootAs('hub');
@@ -44,8 +48,8 @@ it('keeps the same route in the same minute apart for the hub and two apps', fun
     beatFrom('shop');
     beatFrom('blog');
 
-    rollupAt('2026-10-08 10:16:02');
-    rollupAt('2026-10-08 10:16:30');
+    rollupAt('2026-10-08 10:17:02');
+    rollupAt('2026-10-08 10:17:30');
 
     $requests = fn (string $grain): array => RequestRollup::query()->where('grain', $grain)->where('route', 'checkout')->orderBy('app')->pluck('requests', 'app')->all();
 
@@ -66,7 +70,7 @@ it('stores runs, jobs, queue depths, probes and deploys under their app', functi
         sendFrom($app, 'dep', ['release' => 'v2', 'description' => 'Hotfix', 'deployed_ms' => (int) now()->getTimestampMs()]);
     }
 
-    rollupAt('2026-10-08 10:16:02');
+    rollupAt('2026-10-08 10:17:02');
 
     $shopRun = ScheduleRun::query()->where('app', 'shop')->sole();
 
@@ -83,12 +87,12 @@ it('merges the start and the end of a run sent in different minutes', function (
     beatFrom('shop');
     $start = runEntry('A', ['status' => 'running', 'finished_ms' => null, 'duration_ms' => null]);
     sendFrom('shop', 'run', $start);
-    rollupAt('2026-10-08 10:16:02');
+    rollupAt('2026-10-08 10:17:02');
 
     expect(ScheduleRun::query()->sole()->status)->toBe(ScheduleRunStatus::Running);
 
     sendFrom('shop', 'run', [...$start, 'status' => 'failed', 'exit_code' => 1, 'finished_ms' => $start['started_ms'] + 52_000, 'duration_ms' => 52_000]);
-    rollupAt('2026-10-08 10:17:02');
+    rollupAt('2026-10-08 10:19:02');
 
     expect(ScheduleRun::query()->sole())
         ->status->toBe(ScheduleRunStatus::Failed)
@@ -110,13 +114,13 @@ it('keeps a high-water mark per app, so one app that fails is retried without ho
 
     rollupAt('2026-10-08 10:18:02');
 
-    expect($marks())->toBe(['blog' => '10:17', 'shop' => '10:14'])
+    expect($marks())->toBe(['blog' => '10:16', 'shop' => '10:14'])
         ->and(ScheduleRun::query()->pluck('app')->all())->toBe(['blog']);
 
     $store->failingApp = null;
     rollupAt('2026-10-08 10:19:02');
 
-    expect($marks())->toBe(['blog' => '10:18', 'shop' => '10:18'])
+    expect($marks())->toBe(['blog' => '10:17', 'shop' => '10:17'])
         ->and(ScheduleRun::query()->pluck('app')->all())->toEqualCanonicalizing(['blog', 'shop']);
 });
 
@@ -124,7 +128,7 @@ it('gives up on an app for this run after a few failures, leaving its mark where
     $store = new FaultyStore;
     $this->app->instance(SharedStore::class, $store);
     beatFrom('shop');
-    rollupAt('2026-10-08 10:16:02');
+    rollupAt('2026-10-08 10:17:02');
 
     $store->failingApp = 'shop';
     $store->failingMinute = '*';
@@ -141,10 +145,20 @@ it('ignores a malformed entry instead of losing the minute', function (): void {
     sendFrom('shop', 'run', runEntry('A', ['exception_message' => "nul\0byte"]));
     sendFrom('shop', 'job', ['job_class' => 'App\Jobs\Sync', 'status' => 'nonsense']);
 
-    rollupAt('2026-10-08 10:16:02');
+    rollupAt('2026-10-08 10:17:02');
 
     expect(ScheduleRun::query()->sole()->exception_message)->toBe('nulbyte')
         ->and(JobRun::query()->count())->toBe(0);
+});
+
+it('does not let a command run by hand on the hub adopt another app\'s run', function (): void {
+    ScheduleRun::query()->create(['app' => 'shop', 'task' => 'inspire', 'expression' => '* * * * *', 'status' => ScheduleRunStatus::Running, 'started_at' => now()]);
+    OpsContext::stampOrigin('console');
+
+    event(new CommandStarting('inspire', new ArrayInput([]), new NullOutput));
+
+    expect(OpsContext::origin())->toBe('console')
+        ->and(OpsContext::scheduleRunId())->toBeNull();
 });
 
 it('takes a real recorder app from its buffer to the tables, through Redis and different prefixes', function (): void {
@@ -166,7 +180,7 @@ it('takes a real recorder app from its buffer to the tables, through Redis and d
     $this->bootAs('hub', null, [...$shared, 'ops.buffer.prefix' => 'ops-test-'.bin2hex(random_bytes(4)), 'database.redis.options.prefix' => 'hub-']);
 
     try {
-        rollupAt('2026-10-08 10:16:02');
+        rollupAt('2026-10-08 10:17:02');
 
         expect(MonitoredApp::query()->sole())->app->toBe('shop')->environment->toBe('testing')
             ->and(RequestRollup::query()->where('grain', 'minute')->sole())->app->toBe('shop')->route->toBe('checkout')->status->toBe(403)

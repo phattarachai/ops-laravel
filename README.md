@@ -133,13 +133,22 @@ trusted: it could write as another app.
 
 - **When the hub is down,** each app buffers up to `OPS_SHARED_MAX_MB` (default 16) and for three hours at most. At the
   cap it drops new telemetry and counts what it dropped, so a Redis with `noeviction` never fills up because of Ops.
-- **When Redis is down,** a write costs a recorder about half a second, then that process stops trying for five seconds.
+- **When Redis is down,** a refused connection costs a recorder next to nothing. One that hangs costs about a second: the
+  0.5 s of `ops.shared.timeout_seconds`, twice, because Laravel connects a second time. That process then stops trying for
+  five seconds. Under php-fpm every request starts over, so while Redis hangs each request that records something waits
+  that second. Lower the timeout if that is too much.
 - **High-water marks are per app.** An app whose minute fails to roll is retried from that minute on the next run, while
-  the others move on.
+  the others move on. A row the database refuses is skipped and reported; a minute that fails three runs in a row is given up.
+- **Telemetry of the apps is a minute behind the hub's own.** The hub leaves an app's newest closed minute for the next run,
+  because a minute already stored is not read again. Keep the clocks together (NTP): an app whose clock is more than a minute
+  behind the hub's loses telemetry. So does one that takes longer than a minute to write.
+- **Lost telemetry is not a missed run.** The hub remembers when it lost an app's telemetry (it was down for longer than
+  the buffer lasts, the buffer was full, Redis was out of reach) and doesn't judge the scheduled runs of that time.
 
 **What `ops:report` sends** every minute: the app's schedule with its timezones (how the hub knows a run was missed), its
 Horizon supervisors, release and environment, and its queue depths. It is also the heartbeat. The `app.health` probe turns
-critical when an app has not reported for `ops.hub.silent_after_minutes` (default 10), and warns when it dropped telemetry.
+critical when an app has not reported for `ops.hub.silent_after_minutes` (default 10), and warns when it lost telemetry or
+the hub is behind with storing it. An app in maintenance mode keeps reporting, and its skipped runs don't count as missed.
 If the hub can't read the shared Redis it alerts on that instead of calling every app silent.
 
 **Rules** are evaluated for each app separately by default, with an incident per app and the app's name in the notice. A

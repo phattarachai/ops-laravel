@@ -8,8 +8,9 @@ use DateTimeInterface;
 use Phattarachai\OpsLaravel\Buffer\MinuteBuffer;
 use Phattarachai\OpsLaravel\Buffer\MinuteData;
 use Phattarachai\OpsLaravel\Hub\ArraySharedStore;
+use Phattarachai\OpsLaravel\Hub\DroppedWrites;
 use Phattarachai\OpsLaravel\Hub\SharedStore;
-use RuntimeException;
+use RedisException;
 
 /** An in-memory store that fails on demand: altogether, or for one app's runs in one minute (`*` for every minute). */
 final class FaultyStore implements SharedStore
@@ -20,7 +21,7 @@ final class FaultyStore implements SharedStore
 
     public string $failingMinute = '';
 
-    public int $dropped = 0;
+    public ?DroppedWrites $droppedWrites = null;
 
     private ArraySharedStore $store;
 
@@ -42,7 +43,7 @@ final class FaultyStore implements SharedStore
 
             public function read(string $stream, DateTimeInterface $minute): MinuteData
             {
-                throw_if($stream === 'run' && $this->app === $this->faults->failingApp && in_array($this->faults->failingMinute, [$minute->format('H:i'), '*'], true), RuntimeException::class, 'read failed');
+                throw_if($stream === 'run' && $this->app === $this->faults->failingApp && in_array($this->faults->failingMinute, [$minute->format('H:i'), '*'], true), RedisException::class, 'read error on connection');
 
                 return $this->buffer->read($stream, $minute);
             }
@@ -59,16 +60,21 @@ final class FaultyStore implements SharedStore
         $this->store->beat($app, $manifest);
     }
 
+    public function lastBeat(string $app): array
+    {
+        return $this->store->lastBeat($app);
+    }
+
     public function beats(): array
     {
-        throw_if($this->down, RuntimeException::class, 'the shared Redis is down');
+        throw_if($this->down, RedisException::class, 'Connection refused');
 
         return $this->store->beats();
     }
 
-    public function takeDropped(string $app): int
+    public function takeDropped(string $app): DroppedWrites
     {
-        return $this->dropped;
+        return $this->droppedWrites ?? new DroppedWrites;
     }
 
     public function forget(string $app): void

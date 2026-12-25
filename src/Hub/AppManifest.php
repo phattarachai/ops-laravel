@@ -24,15 +24,21 @@ final readonly class AppManifest
     public function __construct(private OpsSettings $settings) {}
 
     /**
-     * @return array{seen_ms: int, name: string, environment: string, release: string|null, requests: bool, schedule: list<array{task: string, expression: string, timezone: string, silenced: bool}>, supervisors: list<array<string, mixed>>, silenced: list<string>}
+     * @param  array<string, mixed>  $previous  the manifest sent last
+     * @return array{seen_ms: int, name: string, environment: string, maintenance: bool, release: string|null, release_ms: int, requests: bool, schedule: list<array{task: string, expression: string, timezone: string, silenced: bool}>, supervisors: list<array<string, mixed>>, silenced: list<string>}
      */
-    public function build(): array
+    public function build(array $previous = []): array
     {
+        $now = (int) now()->getTimestampMs();
+        $release = DeployRecorder::currentRelease();
+
         return [
-            'seen_ms' => (int) now()->getTimestampMs(),
+            'seen_ms' => $now,
             'name' => (string) config('app.name'),
             'environment' => (string) app()->environment(),
-            'release' => DeployRecorder::currentRelease(),
+            'maintenance' => app()->isDownForMaintenance(),
+            'release' => $release,
+            'release_ms' => ($previous['release'] ?? null) === $release ? (int) ($previous['release_ms'] ?? $now) : $now,
             'requests' => $this->settings->bool('recorders.requests.enabled'),
             'schedule' => $this->schedule(),
             'supervisors' => JobQueues::supervisors(),

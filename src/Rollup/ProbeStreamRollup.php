@@ -21,14 +21,14 @@ class ProbeStreamRollup extends EntryStreamRollup
     protected function store(array $entries, CarbonImmutable $minute): void
     {
         $rows = collect($entries)
-            ->filter(fn (array $entry): bool => is_string($entry['signal'] ?? null) && ProbeLevel::tryFrom((string) ($entry['level'] ?? '')) !== null)
+            ->filter(fn (array $entry): bool => is_string($entry['signal'] ?? null) && ProbeLevel::tryFrom((string) $this->text($entry['level'] ?? null)) !== null)
             ->sortBy('observed_ms')
             ->map(fn (array $entry): array => [
                 'app' => $this->app,
                 'signal' => (string) $this->text($entry['signal'], 100),
                 'key' => (string) $this->text($entry['key'] ?? ''),
                 'level' => (string) $entry['level'],
-                'value' => $entry['value'] ?? null,
+                'value' => $this->float($entry['value'] ?? null),
                 'message' => $this->text($entry['message'] ?? null, 500),
                 'observed_at' => $this->time($entry['observed_ms'] ?? null) ?? $minute,
                 'created_at' => now(),
@@ -36,6 +36,6 @@ class ProbeStreamRollup extends EntryStreamRollup
             ])
             ->keyBy(fn (array $row): string => "{$row['signal']}|{$row['key']}");
 
-        ProbeState::query()->upsert($rows->values()->all(), ['signal', 'key', 'app'], ['level', 'value', 'message', 'observed_at', 'updated_at']);
+        $this->writeRows($rows, fn (array $rows): int => ProbeState::query()->upsert($rows, ['signal', 'key', 'app'], ['level', 'value', 'message', 'observed_at', 'updated_at']));
     }
 }

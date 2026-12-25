@@ -14,11 +14,14 @@ interface SharedStore
     /** @param  array<string, mixed>  $manifest */
     public function beat(string $app, array $manifest): void;
 
+    /** @return array<string, mixed> the manifest one app sent last */
+    public function lastBeat(string $app): array;
+
     /** @return array<string, array<string, mixed>> app => the manifest it sent last */
     public function beats(): array;
 
-    /** Writes the app lost to a full buffer since the last call. */
-    public function takeDropped(string $app): int;
+    /** What the app lost to a full buffer, or to a Redis it could not reach, since the last call. */
+    public function takeDropped(string $app): DroppedWrites;
 
     /** Strike an app off the register. */
     public function forget(string $app): void;

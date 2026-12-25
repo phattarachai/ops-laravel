@@ -13,6 +13,7 @@ use Phattarachai\OpsCore\Alerts\ProbeReading;
 use Phattarachai\OpsLaravel\Enums\JobRunStatus;
 use Phattarachai\OpsLaravel\Enums\OutgoingOutcome;
 use Phattarachai\OpsLaravel\Enums\ScheduleRunStatus;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\JobRun;
 use Phattarachai\OpsLaravel\Models\OutgoingRollup;
 use Phattarachai\OpsLaravel\Models\ProbeState;
@@ -23,13 +24,14 @@ use Phattarachai\OpsLaravel\Signals\BuiltInSignals;
 
 /**
  * Built-in signals read the telemetry tables they come from; every other name reads the
- * rolled ops_signal_* minutes. Windows are minute-aligned, since signals roll per minute.
+ * rolled ops_signal_* minutes. Windows are minute-aligned, since signals roll per minute, and end
+ * a minute earlier where a hub reads other apps, whose newest minute is not stored yet.
  */
 final class DatabaseSignalReader implements SignalReader
 {
     public function countsByKey(string $signal, DateTimeImmutable $from, DateTimeImmutable $to): array
     {
-        [$from, $to] = [CarbonImmutable::instance($from), CarbonImmutable::instance($to)];
+        [$from, $to] = [$this->storedBy($from), $this->storedBy($to)];
 
         return match ($signal) {
             BuiltInSignals::JOB_RUN => $this->jobCounts($from, $to, failedOnly: false),
@@ -47,7 +49,7 @@ final class DatabaseSignalReader implements SignalReader
         return $this->pairs(SignalValue::query()
             ->where('signal', $signal)
             ->where('field', $field)
-            ->whereBetween('bucket', $this->minuteWindow(CarbonImmutable::instance($from), CarbonImmutable::instance($to)))
+            ->whereBetween('bucket', $this->minuteWindow($this->storedBy($from), $this->storedBy($to)))
             ->selectRaw($this->wrap('key').', count(distinct '.$this->wrap('value').') as total')
             ->groupBy('key'), 'key');
     }
@@ -61,19 +63,26 @@ final class DatabaseSignalReader implements SignalReader
         };
 
         return $rows->toBase()->get()
-            ->mapWithKeys(fn (object $row): array => [(string) $row->k => CarbonImmutable::parse((string) $row->last)->toDateTimeImmutable()])
+            ->mapWithKeys(fn (object $row): array => [(string) $row->k => CarbonImmutable::parse((string) $row->last)->addMinutes(AppScope::lagMinutes())->toDateTimeImmutable()])
             ->all();
     }
 
+    /** Read over several apps, a key they share shows its worst reading, the newest of equals. */
     public function statesByKey(string $signal): array
     {
         return ProbeState::query()
             ->where('signal', $signal)
             ->get()
+            ->sortBy(fn (ProbeState $state): array => [$state->level->rank(), $state->observed_at->getTimestamp()])
             ->mapWithKeys(fn (ProbeState $state): array => [
                 $state->key => new ProbeReading($state->level, $state->observed_at->toDateTimeImmutable(), $state->value, $state->message),
             ])
             ->all();
+    }
+
+    private function storedBy(DateTimeImmutable $time): CarbonImmutable
+    {
+        return CarbonImmutable::instance($time)->subMinutes(AppScope::lagMinutes());
     }
 
     /** @return array<string, int> */

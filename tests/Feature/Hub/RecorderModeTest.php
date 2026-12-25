@@ -79,6 +79,28 @@ it('tells the hub what it schedules, leaving out its own report', function (): v
         ->schedule->toBe([['task' => 'inspire', 'expression' => '0 2 * * *', 'timezone' => 'Asia/Bangkok', 'silenced' => false]]);
 });
 
+it('keeps reporting while in maintenance, and says so', function (): void {
+    expect(app(Schedule::class)->events()[0]->runsInMaintenanceMode())->toBeTrue();
+
+    $this->artisan('ops:report')->assertSuccessful();
+    expect(app(SharedStore::class)->beats()['shop']['maintenance'])->toBeFalse();
+});
+
+it('tells the hub since when it runs a release', function (): void {
+    config(['ops.release' => 'v1']);
+    $this->artisan('ops:report')->assertSuccessful();
+    $since = fn (): int => app(SharedStore::class)->beats()['shop']['release_ms'];
+    $first = $since();
+
+    $this->travel(5)->minutes();
+    $this->artisan('ops:report')->assertSuccessful();
+    expect($since())->toBe($first);
+
+    config(['ops.release' => 'v2']);
+    $this->artisan('ops:report')->assertSuccessful();
+    expect($since())->toBe((int) now()->getTimestampMs());
+});
+
 it('does not record its own report as a schedule run', function (): void {
     event(new ScheduledTaskStarting(app(Schedule::class)->events()[0]));
 

@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
+use Illuminate\Redis\Connectors\PhpRedisConnector;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Str;
 use Phattarachai\OpsLaravel\Hub\RedisSharedBuffer;
 use Phattarachai\OpsLaravel\Hub\RedisSharedStore;
 use Phattarachai\OpsLaravel\Hub\SharedConnection;
@@ -60,8 +62,8 @@ it('drops writes at the cap, counts them, and accepts again once a minute was ro
 
     expect($kept)->toBeGreaterThan(5)->toBeLessThan(20)
         ->and(sharedValue('{shop}:bytes'))->toBeLessThan(2000 + 200)
-        ->and(new RedisSharedStore()->takeDropped('shop'))->toBe(100 - $kept)
-        ->and(new RedisSharedStore()->takeDropped('shop'))->toBe(0);
+        ->and(new RedisSharedStore()->takeDropped('shop'))->count->toBe(100 - $kept)->from->toEqual($this->minute)->to->toEqual($this->minute)
+        ->and(new RedisSharedStore()->takeDropped('shop')->count)->toBe(0);
 
     $buffer->forget('run', $this->minute);
     $buffer->add('run', $this->minute->addMinute(), [], members: ['after']);
@@ -135,5 +137,76 @@ it('stops trying for a few seconds after Redis failed', function (): void {
     expect(fn () => $buffer->add('req', $this->minute, ['a#c' => 1]))->toThrow(Exception::class);
 
     expect(fn () => $buffer->add('req', $this->minute, ['a#c' => 1]))->not->toThrow(Exception::class);
+});
 
+it('writes on after Redis closed the connection of a long-lived process', function (): void {
+    $buffer = new RedisSharedBuffer('shop');
+    $buffer->add('run', $this->minute, [], members: ['before']);
+    Redis::connection()->client()->rawCommand('CLIENT', 'KILL', 'ID', (string) SharedConnection::open()->client()->client('ID'));
+
+    $buffer->add('run', $this->minute, [], members: ['after']);
+
+    expect($buffer->read('run', $this->minute)->members)->toEqualCanonicalizing(['before', 'after']);
+})->skip(! extension_loaded('redis'), 'Needs phpredis.');
+
+it('gives a Redis that accepts and never answers no second try', function (): void {
+    $server = stream_socket_server('tcp://127.0.0.1:0');
+    config(['database.redis.default' => ['host' => '127.0.0.1', 'port' => (int) Str::afterLast(stream_socket_get_name($server, false), ':'), 'database' => 0], 'ops.shared.timeout_seconds' => 0.2]);
+    Redis::purge('ops_shared');
+    SharedConnection::register();
+    app()->forgetInstance('redis');
+    Redis::clearResolvedInstance('redis');
+    $startedAt = hrtime(true);
+
+    expect(fn () => new RedisSharedBuffer('shop')->add('req', $this->minute, ['a#c' => 1]))->toThrow(Exception::class)
+        ->and((hrtime(true) - $startedAt) / 1e9)->toBeLessThan(0.7);
+});
+
+it('tells the hub how many writes it could not send, and when', function (): void {
+    $buffer = new RedisSharedBuffer('shop', backOffSeconds: 0.2);
+    $working = config('database.redis.ops_shared');
+    $use = function (array $connection): void {
+        config(['database.redis.ops_shared' => $connection]);
+        app()->forgetInstance('redis');
+        Redis::clearResolvedInstance('redis');
+    };
+
+    $use([...$working, 'host' => '127.0.0.1', 'port' => 1]);
+    rescue(fn () => $buffer->add('run', $this->minute, [], members: ['lost']), report: false);
+    $buffer->add('run', $this->minute->addMinute(), [], members: ['lost too']);
+    $use($working);
+    usleep(250_000);
+    $buffer->add('run', $this->minute->addMinutes(2), [], members: ['kept']);
+
+    expect(new RedisSharedStore()->takeDropped('shop'))->count->toBe(2)
+        ->from->toEqual($this->minute)
+        ->to->toEqual($this->minute->addMinute());
+});
+
+it('never hands its short timeouts to the app through a pooled connection', function (): void {
+    $connector = new class extends PhpRedisConnector
+    {
+        public array $used = [];
+
+        protected function createClient(array $config): \Redis
+        {
+            $this->used = $config;
+
+            return new \Redis;
+        }
+    };
+
+    $connector->connect(SharedConnection::from(config('database.redis.default')), ['persistent' => true, 'read_timeout' => 60, 'timeout' => 60, 'max_retries' => 3, 'prefix' => 'shop_']);
+
+    expect($connector->used)->toMatchArray(['persistent' => false, 'read_timeout' => 0.5, 'timeout' => 0.5, 'max_retries' => 0, 'prefix' => $this->prefix]);
+})->skip(! extension_loaded('redis'), 'Needs phpredis.');
+
+it('lets the count of dropped writes and the register of apps expire', function (): void {
+    new RedisSharedBuffer('shop', maxBytes: 0)->add('run', $this->minute, [], members: ['dropped']);
+    new RedisSharedStore()->beat('shop', ['name' => 'Shop']);
+
+    $ttl = fn (string $key): int => (int) SharedConnection::script("return redis.call('TTL', KEYS[1])", [$key]);
+
+    expect($ttl('{shop}:dropped'))->toBeGreaterThan(0)
+        ->and($ttl('apps'))->toBeGreaterThan(0);
 });

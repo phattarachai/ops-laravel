@@ -13,6 +13,7 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Collection;
 use Phattarachai\OpsLaravel\Hub\AppScope;
+use Phattarachai\OpsLaravel\Models\MonitoredApp;
 use Phattarachai\OpsLaravel\Recorders\ScheduleRecorder;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\Reports\Jobs\JobIdentity;
@@ -37,6 +38,25 @@ final class ScheduledTasks
         return collect(app(Schedule::class)->events())
             ->filter(fn (Event $event): bool => $event->runsInEnvironment(app()->environment()))
             ->groupBy(fn (Event $event): string => ScheduleRecorder::taskName($event));
+    }
+
+    /** Ticks before this have had their grace period, and a run that covered one is stored by now. */
+    public static function judgedUntil(?CarbonImmutable $now = null): CarbonImmutable
+    {
+        return ($now ?? CarbonImmutable::now())->subMinutes(self::GRACE_MINUTES + AppScope::lagMinutes());
+    }
+
+    /**
+     * When the scoped app's telemetry was lost, widened by the grace period in which a run of an
+     * earlier tick may have started: such a tick says nothing.
+     *
+     * @return list<array{int, int}> unix seconds [from, to]
+     */
+    public static function gaps(): array
+    {
+        $gaps = AppScope::isRemote() ? MonitoredApp::query()->where('app', AppScope::current())->first()->gaps ?? [] : [];
+
+        return array_map(fn (array $gap): array => [$gap[0] - self::GRACE_MINUTES * 60, $gap[1]], $gaps);
     }
 
     /** Whether Horizon hides the task, as the app that schedules it sees it. */

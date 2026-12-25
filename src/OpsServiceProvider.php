@@ -226,7 +226,7 @@ final class OpsServiceProvider extends ServiceProvider
             }
 
             if (Mode::isRecorder()) {
-                $schedule->command(ReportCommand::NAME)->everyMinute()->withoutOverlapping(10);
+                $schedule->command(ReportCommand::NAME)->everyMinute()->withoutOverlapping(10)->evenInMaintenanceMode();
 
                 return;
             }

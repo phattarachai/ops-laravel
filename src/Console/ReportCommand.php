@@ -36,7 +36,7 @@ final class ReportCommand extends Command
             return self::SUCCESS;
         }
 
-        $store->beat($app, $manifest->build());
+        $store->beat($app, $manifest->build($store->lastBeat($app)));
 
         $now = CarbonImmutable::now();
         $samples = array_map(

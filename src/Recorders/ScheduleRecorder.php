@@ -16,6 +16,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Phattarachai\OpsLaravel\Enums\ScheduleRunStatus;
+use Phattarachai\OpsLaravel\Hub\AppKey;
 use Phattarachai\OpsLaravel\Models\ScheduleRun;
 use Phattarachai\OpsLaravel\Ops;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
@@ -135,6 +136,7 @@ class ScheduleRecorder
     protected function adoptableRun(string $command): ?ScheduleRun
     {
         return ScheduleRun::query()
+            ->where('app', AppKey::OWN)
             ->where('status', ScheduleRunStatus::Running)
             ->where('started_at', '>=', now()->subMinutes(2))
             ->where(fn (Builder $query) => $query

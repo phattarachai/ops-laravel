@@ -11,8 +11,9 @@ use Phattarachai\OpsLaravel\Signals\BuiltInSignals;
 
 /**
  * Publishes the `app.health` probe: critical for an app that stopped sending, warning for one that
- * lost telemetry to a full buffer, and critical on the hub itself when it cannot read the shared
- * Redis. In that last case the apps are left as they were, since their silence says nothing.
+ * lost telemetry or whose telemetry the hub fails to store, and critical on the hub itself when it
+ * cannot read the shared Redis. In that last case the apps are left as they were, since their
+ * silence says nothing.
  */
 final class AppHealthProbe
 {
@@ -44,7 +45,9 @@ final class AppHealthProbe
     {
         return match (true) {
             $app->isSilent() => [ProbeLevel::Critical, "{$app->app} last reported at {$app->last_seen_at->format('Y-m-d H:i')}"],
-            $app->dropped_at?->isAfter(now()->subMinutes(self::DROPPED_MINUTES)) === true => [ProbeLevel::Warning, "{$app->app} filled its share of the buffer and dropped telemetry"],
+            ! $app->isCurrent() => [ProbeLevel::Warning, "{$app->app} is reporting, but its telemetry is stored only up to ".($app->rolled_until?->format('Y-m-d H:i') ?? 'nothing yet')],
+            $app->dropped_at?->isAfter(now()->subMinutes(self::DROPPED_MINUTES)) === true => [ProbeLevel::Warning, "{$app->app} lost telemetry: its buffer was full, Redis was out of reach or a minute could not be stored"],
+            $app->isInMaintenance() => [ProbeLevel::Ok, "{$app->app} is in maintenance mode"],
             default => [ProbeLevel::Ok, "{$app->app} is reporting"],
         };
     }
