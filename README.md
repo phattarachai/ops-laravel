@@ -123,6 +123,11 @@ the latest 30 — link back to it from your own logs.
 Runtime settings (recorders on/off, ignore lists, retention, channels) are stored in `ops_settings`; a stored value wins
 over the `config/ops.php` default of the same key.
 
+Set `retention.routine_runs_days` (at least 1; 2 is a good value) to keep the successful runs of every-minute tasks for a
+shorter time than `retention.runs_days`: they are most of the rows in `ops_schedule_runs`. Failures, skips, runs that
+dispatched jobs and each task's latest success stay for `runs_days`, and missed-run alerts, which look back 24 hours, are
+unaffected. Counts and charts of an every-minute task then only reach that far back.
+
 ## Development
 
 ```bash

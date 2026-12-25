@@ -158,7 +158,7 @@ final class ScheduleTimeline
                 $failed > 0 => 'failed',
                 $runs > 0 => 'ok',
                 $skipped > 0 => 'skipped',
-                self::recordedOn($firstSeen, $date) && self::plannedOn($events, $date, limit: 1) !== [] => 'missed',
+                self::recordedOn($firstSeen, $date) && ! self::routinePrunedOn($events, $date) && self::plannedOn($events, $date, limit: 1) !== [] => 'missed',
                 default => 'idle',
             },
         ];
@@ -190,6 +190,17 @@ final class ScheduleTimeline
     private static function recordedOn(?CarbonImmutable $firstSeen, CarbonImmutable $date): bool
     {
         return $firstSeen instanceof CarbonImmutable && $date->greaterThanOrEqualTo($firstSeen->startOfDay());
+    }
+
+    /**
+     * The whole day is past the every-minute retention, so having no rows says nothing about it.
+     *
+     * @param  Collection<int, Event>  $events
+     */
+    private static function routinePrunedOn(Collection $events, CarbonImmutable $date): bool
+    {
+        return ScheduleRun::routineCutoff()?->greaterThanOrEqualTo($date->startOfDay()->addDay()) === true
+            && $events->contains(fn (Event $event): bool => $event->getExpression() === ScheduleRun::EVERY_MINUTE);
     }
 
     /**

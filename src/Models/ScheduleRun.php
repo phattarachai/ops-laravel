@@ -27,12 +27,37 @@ final class ScheduleRun extends OpsModel
 {
     use MassPrunable;
 
+    public const string EVERY_MINUTE = '* * * * *';
+
     protected $table = 'ops_schedule_runs';
 
-    /** @return Builder<self> */
+    /**
+     * Everything past `retention.runs_days`, and past the shorter `retention.routine_runs_days`
+     * the successful runs of every-minute tasks. Kept among those: a run that dispatched jobs (the
+     * job pages name it) and each task's latest success, so an old failure never becomes its last run.
+     *
+     * @return Builder<self>
+     */
     public function prunable(): Builder
     {
-        return self::query()->where('started_at', '<', now()->subDays(app(OpsSettings::class)->int('retention.runs_days', 30)));
+        $routineCutoff = self::routineCutoff();
+
+        return self::query()
+            ->where('started_at', '<', now()->subDays(app(OpsSettings::class)->int('retention.runs_days', 30)))
+            ->when($routineCutoff instanceof CarbonImmutable, fn (Builder $query) => $query->orWhere(fn (Builder $query) => $query
+                ->where('started_at', '<', $routineCutoff)
+                ->where('expression', self::EVERY_MINUTE)
+                ->where('status', ScheduleRunStatus::Success)
+                ->whereNotIn('id', self::latestRoutineIds())
+                ->whereNotExists(JobRun::query()->selectRaw('1')->whereColumn('schedule_run_id', 'ops_schedule_runs.id')->toBase())));
+    }
+
+    /** Successful every-minute runs before this are pruned; null (the default) keeps them as long as any run. */
+    public static function routineCutoff(): ?CarbonImmutable
+    {
+        $days = app(OpsSettings::class)->int('retention.routine_runs_days');
+
+        return $days > 0 ? CarbonImmutable::now()->subDays($days) : null;
     }
 
     #[Override]
@@ -43,5 +68,18 @@ final class ScheduleRun extends OpsModel
             'started_at' => 'immutable_datetime',
             'finished_at' => 'immutable_datetime',
         ];
+    }
+
+    /** @return list<int> */
+    private static function latestRoutineIds(): array
+    {
+        return array_values(self::query()
+            ->toBase()
+            ->selectRaw('max(id) as id')
+            ->where('expression', self::EVERY_MINUTE)
+            ->where('status', ScheduleRunStatus::Success->value)
+            ->groupBy('task')
+            ->pluck('id')
+            ->all());
     }
 }

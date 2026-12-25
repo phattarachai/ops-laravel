@@ -150,6 +150,9 @@ return [
         'hour_days' => 365,
         'user_days' => 30,
         'runs_days' => 30,
+        // Shorter retention for the successful runs of every-minute tasks, most of the rows in
+        // ops_schedule_runs. Null keeps them for runs_days; days without them read as idle.
+        'routine_runs_days' => null,
         'signal_days' => 7,
     ],
 
