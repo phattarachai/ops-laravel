@@ -20,11 +20,14 @@ final class OpsContext
 
     private const string SCHEDULE_RUN = 'ops.schedule_run_id';
 
+    private const string SCHEDULE_RUN_UID = 'ops.schedule_run_uid';
+
     private const string JOB_UUID = 'ops.job_uuid';
 
     public static function stampOrigin(string $origin, ?int $scheduleRunId = null): void
     {
         Context::addHidden(self::ORIGIN, $origin);
+        Context::forgetHidden(self::SCHEDULE_RUN_UID);
 
         if ($scheduleRunId === null) {
             Context::forgetHidden(self::SCHEDULE_RUN);
@@ -33,6 +36,20 @@ final class OpsContext
         }
 
         Context::addHidden(self::SCHEDULE_RUN, $scheduleRunId);
+    }
+
+    /** A recorder app has no row id to point at, so its runs carry an id it made itself. */
+    public static function stampScheduleRunUid(string $uid): void
+    {
+        self::stampOrigin(self::SCHEDULE);
+        Context::addHidden(self::SCHEDULE_RUN_UID, $uid);
+    }
+
+    public static function scheduleRunUid(): ?string
+    {
+        $uid = Context::getHidden(self::SCHEDULE_RUN_UID);
+
+        return is_string($uid) ? $uid : null;
     }
 
     public static function origin(): ?string

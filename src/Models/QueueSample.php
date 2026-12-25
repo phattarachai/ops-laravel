@@ -11,6 +11,7 @@ use Override;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
+ * @property string $app
  * @property CarbonImmutable $bucket
  * @property string $connection
  * @property string $queue
@@ -22,6 +23,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class QueueSample extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     public $timestamps = false;

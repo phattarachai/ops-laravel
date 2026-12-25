@@ -6,6 +6,7 @@ namespace Phattarachai\OpsLaravel\Http\Controllers;
 
 use Illuminate\Http\Request;
 use Inertia\Response;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 use Phattarachai\OpsLaravel\Ui\Reports\Requests\RequestsReport;
 use Phattarachai\OpsLaravel\Ui\Reports\Requests\RequestUsers;
@@ -70,7 +71,7 @@ final class RequestsController
     {
         return [
             'time_filter' => $filter->toProps(RequestsReport::dataUpdatedAt()),
-            'recording' => app(OpsSettings::class)->bool('recorders.requests.enabled'),
+            'recording' => AppScope::isRemote() ? (bool) (AppScope::manifest()['requests'] ?? true) : app(OpsSettings::class)->bool('recorders.requests.enabled'),
             'threshold' => $threshold,
         ];
     }

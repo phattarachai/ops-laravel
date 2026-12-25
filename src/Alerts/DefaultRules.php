@@ -6,6 +6,7 @@ namespace Phattarachai\OpsLaravel\Alerts;
 
 use Phattarachai\OpsCore\Alerts\RuleType;
 use Phattarachai\OpsCore\Alerts\Severity;
+use Phattarachai\OpsLaravel\Enums\Mode;
 use Phattarachai\OpsLaravel\Models\Rule;
 use Phattarachai\OpsLaravel\Signals\BuiltInSignals;
 
@@ -26,6 +27,7 @@ final class DefaultRules
             ['slug' => 'user-route-flood', 'name' => 'One user flooding a route', 'type' => RuleType::Threshold, 'signal' => BuiltInSignals::USER_ROUTE, 'threshold' => 120, 'window_seconds' => 60],
             ['slug' => 'schedule-health', 'name' => 'Scheduled task failing or missed', 'type' => RuleType::State, 'signal' => BuiltInSignals::SCHEDULE_HEALTH, 'threshold' => 0, 'window_seconds' => 0, 'remind_warnings' => false],
             ['slug' => 'job-failures', 'name' => 'Repeated job failures', 'type' => RuleType::Threshold, 'signal' => BuiltInSignals::JOB_FAILED, 'threshold' => 3, 'window_seconds' => 900],
+            ...(Mode::isHub() ? [['slug' => 'app-health', 'name' => 'App silent or dropping telemetry', 'type' => RuleType::State, 'signal' => BuiltInSignals::APP_HEALTH, 'threshold' => 0, 'window_seconds' => 0]] : []),
         ];
     }
 

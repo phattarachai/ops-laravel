@@ -13,6 +13,8 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
  * @property int $id
+ * @property string $app
+ * @property string|null $run_uid the recorder's own id for the run; null for runs recorded straight into the tables
  * @property string $task
  * @property string $expression
  * @property ScheduleRunStatus $status
@@ -25,6 +27,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class ScheduleRun extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     public const string EVERY_MINUTE = '* * * * *';
@@ -34,7 +37,7 @@ final class ScheduleRun extends OpsModel
     /**
      * Everything past `retention.runs_days`, and past the shorter `retention.routine_runs_days`
      * the successful runs of every-minute tasks. Kept among those: a run that dispatched jobs (the
-     * job pages name it) and each task's latest success, so an old failure never becomes its last run.
+     * job pages name it) and each app's latest success per task, so an old failure never becomes its last run.
      *
      * @return Builder<self>
      */
@@ -78,7 +81,7 @@ final class ScheduleRun extends OpsModel
             ->selectRaw('max(id) as id')
             ->where('expression', self::EVERY_MINUTE)
             ->where('status', ScheduleRunStatus::Success->value)
-            ->groupBy('task')
+            ->groupBy('app', 'task')
             ->pluck('id')
             ->all());
     }

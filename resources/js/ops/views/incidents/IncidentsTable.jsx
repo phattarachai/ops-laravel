@@ -1,3 +1,5 @@
+import { usePage } from '@inertiajs/react'
+
 import { t } from '../../i18n'
 import { relative } from '../../lib/time'
 import { number } from '../../lib/format'
@@ -6,7 +8,7 @@ import { SeverityBadge, StatusBadge } from './shared'
 
 const SEVERITY_RANK = { critical: 0, warning: 1 }
 
-function columns() {
+function columns(showApp) {
     return [
         {
             key: 'rule_name',
@@ -22,6 +24,7 @@ function columns() {
                 </span>
             ),
         },
+        ...(showApp ? [{ key: 'app', label: t('App'), className: 'whitespace-nowrap', sortable: true, render: (incident) => incident.app ?? t('All apps') }] : []),
         { key: 'status', label: t('Status'), sortable: true, render: (incident) => <StatusBadge open={incident.is_open} /> },
         { key: 'severity', label: t('Severity'), sortable: true, sortValue: (incident) => SEVERITY_RANK[incident.severity] ?? 9, render: (incident) => <SeverityBadge severity={incident.severity} /> },
         {
@@ -46,5 +49,7 @@ function columns() {
 }
 
 export function IncidentsTable({ incidents }) {
-    return <DataTable columns={columns()} rows={incidents} rowHref={(incident) => incident.url} empty={t('No incidents match the filter')} />
+    const { ops } = usePage().props
+
+    return <DataTable columns={columns(ops?.apps?.selected === 'all')} rows={incidents} rowHref={(incident) => incident.url} empty={t('No incidents match the filter')} />
 }

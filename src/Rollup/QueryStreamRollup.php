@@ -21,7 +21,7 @@ class QueryStreamRollup extends StreamRollup
         $hour = $minute->startOfHour();
         $samples = $this->samples($data);
         $groups = $data->grouped();
-        $existing = SlowQuery::query()->where('bucket', $hour)->whereIn('hash', array_keys($groups))->get()->keyBy('hash');
+        $existing = SlowQuery::query()->where('app', $this->app)->where('bucket', $hour)->whereIn('hash', array_keys($groups))->get()->keyBy('hash');
         $now = now();
 
         $rows = [];
@@ -31,6 +31,7 @@ class QueryStreamRollup extends StreamRollup
             $sample = $samples[$hash] ?? ['connection' => '', 'sql' => '', 'location' => null];
 
             $rows[] = [
+                'app' => $this->app,
                 'bucket' => $hour,
                 'hash' => $hash,
                 'connection' => $current->connection ?? $sample['connection'],
@@ -45,7 +46,7 @@ class QueryStreamRollup extends StreamRollup
         }
 
         foreach (array_chunk($rows, 200) as $chunk) {
-            SlowQuery::query()->upsert($chunk, ['bucket', 'hash'], ['count', 'sum_ms', 'max_ms', 'updated_at']);
+            SlowQuery::query()->upsert($chunk, ['bucket', 'hash', 'app'], ['count', 'sum_ms', 'max_ms', 'updated_at']);
         }
     }
 

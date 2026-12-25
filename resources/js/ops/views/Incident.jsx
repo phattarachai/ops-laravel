@@ -31,6 +31,7 @@ function Heading({ incident, backUrl, resolveUrl }) {
                 <ChevronLeft className="size-4" />
             </Link>
             <h1 className="text-sm font-semibold text-zinc-900">{incident.rule_name ?? t('Deleted rule')}</h1>
+            {incident.app && <span className="text-zinc-500">{incident.app}</span>}
             <StatusBadge open={incident.is_open} />
             <SeverityBadge severity={incident.severity} />
             <span className="break-all text-zinc-500">{incident.key === '' ? '—' : incident.key}</span>

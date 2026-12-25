@@ -41,6 +41,6 @@ final class IncidentList
     /** @return Builder<Incident> */
     private static function query(IncidentStatus $status): Builder
     {
-        return Incident::query()->with('rule')->where('status', $status->value)->latest('opened_at')->latest('id');
+        return Incident::inScope()->with('rule')->where('status', $status->value)->latest('opened_at')->latest('id');
     }
 }

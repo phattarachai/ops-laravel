@@ -1,2 +1,10 @@
+# `vendor/bin/testbench` stays off any local database and Redis database a real app uses.
+env:
+  - DB_CONNECTION=testing
+  - DB_URL=
+  - REDIS_DB=15
+  - REDIS_CACHE_DB=15
+  - OPS_SHARED_REDIS_DB=15
+
 providers:
   - Phattarachai\OpsLaravel\OpsServiceProvider

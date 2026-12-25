@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Console\Kernel as ConsoleKernelContract;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -20,6 +22,7 @@ use Phattarachai\OpsLaravel\Samplers\ScheduleHealthProbe;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
 use Phattarachai\OpsLaravel\Ui\Reports\Schedules\ScheduleBoard;
+use Phattarachai\OpsLaravel\Ui\Reports\Schedules\ScheduledTasks;
 use Phattarachai\OpsLaravel\Ui\Reports\Schedules\ScheduleTimeline;
 use Phattarachai\OpsLaravel\Ui\TimeRange;
 
@@ -191,6 +194,17 @@ it('lays out a day with planned, actual and missed runs, and per-hour counts for
             }));
 });
 
+it('marks an hour of a frequent task missed only once it was due, and not when its runs were skipped', function (): void {
+    app(Schedule::class)->call(fn () => null)->description('ProbeMinute')->everyMinute();
+    schedulesUiRun('2026-09-28 08:10:02', ScheduleRunStatus::Success, task: 'ProbeMinute');
+    schedulesUiRun('2026-09-28 10:00:02', ScheduleRunStatus::Skipped, task: 'ProbeMinute');
+
+    $timeline = $this->get(route('ops.schedules', ['view' => 'timeline', 'day' => '2026-09-28']))->inertiaProps('timeline');
+
+    expect($timeline['now_minute'])->toBe(12 * 60 + 30)
+        ->and(array_keys(array_filter(array_column(collect($timeline['tasks'])->firstWhere('task', 'ProbeMinute')['hours'], 'missed'))))->toBe([9, 11, 12]);
+});
+
 it('opens any past day, clamps the future to today and marks nothing missed before recording began', function (): void {
     schedulesUiRun('2026-09-28 08:00:04', ScheduleRunStatus::Success);
 
@@ -287,4 +301,12 @@ it('keeps every-minute successes for the whole run retention by default', functi
     $this->artisan('ops:prune')->assertSuccessful();
 
     expect(ScheduleRun::query()->count())->toBe(2);
+});
+
+it('lists tasks from routes/console.php, which a web request does not load by itself', function (): void {
+    $kernel = new ConsoleKernel(app(), app('events'));
+    $kernel->addCommandRoutePaths([dirname(__DIR__, 2).'/Fixtures/console-routes.php']);
+    app()->instance(ConsoleKernelContract::class, $kernel);
+
+    expect(ScheduledTasks::events()->keys()->all())->toContain('reports:send');
 });

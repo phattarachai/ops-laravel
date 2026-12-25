@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Phattarachai\OpsLaravel\Samplers;
 
+use Carbon\CarbonImmutable;
+use Phattarachai\OpsLaravel\Hub\AppKey;
 use Phattarachai\OpsLaravel\Models\Deploy;
 
 /**
@@ -25,18 +27,22 @@ final class DeployRecorder
 
     public function detect(): ?Deploy
     {
-        $release = self::currentRelease();
+        return $this->detectFor(AppKey::OWN, self::currentRelease());
+    }
 
-        if ($release === null || Deploy::query()->latest('deployed_at')->latest('id')->value('release') === $release) {
+    public function detectFor(string $app, ?string $release, ?CarbonImmutable $at = null): ?Deploy
+    {
+
+        if ($release === null || Deploy::query()->where('app', $app)->latest('deployed_at')->latest('id')->value('release') === $release) {
             return null;
         }
 
-        return $this->record($release);
+        return $this->record($release, app: $app, at: $at);
     }
 
-    public function record(string $release, ?string $description = null): Deploy
+    public function record(string $release, ?string $description = null, string $app = AppKey::OWN, ?CarbonImmutable $at = null): Deploy
     {
-        return Deploy::query()->create(['release' => mb_substr($release, 0, 100), 'description' => $description, 'deployed_at' => now()]);
+        return Deploy::query()->create(['app' => $app, 'release' => mb_substr($release, 0, 100), 'description' => $description, 'deployed_at' => $at ?? now()]);
     }
 
     private static function revisionFile(): ?string

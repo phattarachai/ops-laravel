@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace Phattarachai\OpsLaravel\Console;
 
 use Illuminate\Console\Command;
-use Phattarachai\OpsCore\Alerts\AlertEngine;
 use Phattarachai\OpsLaravel\Alerts\NoticeDispatcher;
+use Phattarachai\OpsLaravel\Alerts\RuleRunner;
 use Phattarachai\OpsLaravel\Models\Rule;
 use Phattarachai\OpsLaravel\Ops;
 use Phattarachai\OpsLaravel\Samplers\ScheduleHealthProbe;
@@ -21,7 +21,7 @@ final class AlertsCommand extends Command
 
     protected $description = 'Evaluate Ops alert rules and send incident notices';
 
-    public function handle(AlertEngine $engine, NoticeDispatcher $dispatcher, ScheduleHealthProbe $schedules): int
+    public function handle(NoticeDispatcher $dispatcher, ScheduleHealthProbe $schedules): int
     {
         if (! Ops::recording()) {
             return self::SUCCESS;
@@ -29,11 +29,11 @@ final class AlertsCommand extends Command
 
         rescue(fn (): int => $schedules->publish(), 0);
 
-        $now = now()->toDateTimeImmutable();
+        $runner = RuleRunner::at(now()->toDateTimeImmutable());
         $notices = [];
 
         foreach (Rule::query()->orderBy('id')->get() as $rule) {
-            $notices = [...$notices, ...(array) rescue(fn (): array => $engine->runRule($rule->toSpec(), $now, app()->environment()), [])];
+            $notices = [...$notices, ...(array) rescue(fn (): array => $runner->run($rule), [])];
         }
 
         $sent = $dispatcher->dispatch($notices);

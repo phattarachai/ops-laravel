@@ -7,12 +7,13 @@ namespace Phattarachai\OpsLaravel\Settings;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
+use Phattarachai\OpsLaravel\Enums\Mode;
 use Phattarachai\OpsLaravel\Models\Setting;
 use Throwable;
 
 /**
  * Runtime settings: a stored ops_settings row wins over the config('ops.*') default of the same
- * key. Shared through the cache for 60 s and memoised in-process for 30 s.
+ * key. A recorder app has no ops_settings and uses its config alone. Shared through the cache for 60 s and memoised in-process for 30 s.
  */
 class OpsSettings
 {
@@ -96,6 +97,10 @@ class OpsSettings
     /** @return array<string, mixed> */
     private function stored(): array
     {
+        if (Mode::isRecorder()) {
+            return [];
+        }
+
         if ($this->stored === null || time() - $this->loadedAt >= self::LOCAL_TTL) {
             $this->loadedAt = time();
             $this->stored ??= [];

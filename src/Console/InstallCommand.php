@@ -7,6 +7,7 @@ namespace Phattarachai\OpsLaravel\Console;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Schema;
 use Phattarachai\OpsLaravel\Alerts\DefaultRules;
+use Phattarachai\OpsLaravel\Enums\Mode;
 use Phattarachai\OpsLaravel\Support\EmbeddedUiPatcher;
 use Throwable;
 
@@ -23,6 +24,13 @@ final class InstallCommand extends Command
         $dryRun = (bool) $this->option('dry-run');
 
         $this->publishConfig($dryRun);
+
+        if (Mode::isRecorder()) {
+            $this->recorderSteps();
+
+            return self::SUCCESS;
+        }
+
         $this->publishPage($dryRun);
         $this->patchVite($dryRun);
         $this->patchCss($dryRun);
@@ -119,6 +127,14 @@ final class InstallCommand extends Command
 
         $apply();
         $this->components->twoColumnDetail($action, '<fg=green>done</>');
+    }
+
+    private function recorderSteps(): void
+    {
+        $this->newLine();
+        $this->line('  This app only records; the hub has the dashboard and the alerts. Next:');
+        $this->line('  1. Set <fg=cyan>OPS_APP</> to a slug no other app uses, and the same OPS_SHARED_REDIS_DB as the hub.');
+        $this->line('  2. Run <fg=cyan>php artisan ops:report</>. It is already on the scheduler, every minute.');
     }
 
     private function nextSteps(): void

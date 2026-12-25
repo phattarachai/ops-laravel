@@ -76,7 +76,7 @@ final class SchedulesController
      */
     private function timeline(CarbonImmutable $date, array $tasks): array
     {
-        return [...Days::header($date), 'tasks' => ScheduleTimeline::day($date, $tasks)];
+        return [...Days::header($date), 'now_minute' => now()->hour * 60 + now()->minute, 'tasks' => ScheduleTimeline::day($date, $tasks)];
     }
 
     private function latest(?string $task = null): ?CarbonImmutable

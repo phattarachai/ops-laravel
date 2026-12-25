@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Phattarachai\OpsLaravel\Signals;
 
+use Phattarachai\OpsLaravel\Enums\Mode;
+
 /**
  * Signals the package derives itself. Rules can use them like any `Ops::signal()` name.
  */
@@ -29,6 +31,8 @@ final class BuiltInSignals
 
     public const string SCHEDULE_HEALTH = 'schedule.health';
 
+    public const string APP_HEALTH = 'app.health';
+
     /** @return array<string, string> signal => description */
     public static function all(): array
     {
@@ -43,6 +47,7 @@ final class BuiltInSignals
             self::EXCEPTION => 'Reported exceptions per class',
             self::SCHEDULE_HEALTH => 'Probe: each scheduled task over 24 h — failing (critical) or missed runs (warning)',
             'system.memory / system.disk / system.load' => 'Probes: the scheduler box, against the thresholds settings',
+            ...(Mode::isHub() ? [self::APP_HEALTH => 'Probe (hub): each recorder app — silent (critical) or dropping telemetry (warning)'] : []),
             self::AUTH_FAILED => 'Failed logins per IP (ip:…) and per hashed account (account:…)',
             'http.{status}' => '401 / 403 / 404 / 419 / 429 responses per IP (ip:…) and user (user:…)',
         ];

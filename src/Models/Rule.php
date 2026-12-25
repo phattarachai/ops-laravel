@@ -14,6 +14,7 @@ use Phattarachai\OpsCore\Alerts\Severity;
 /**
  * @property int $id
  * @property string|null $slug
+ * @property string|null $app null = each app on its own, AppKey::ALL, AppKey::SELF or one app's key
  * @property string $name
  * @property RuleType $type
  * @property string $signal
@@ -38,11 +39,15 @@ final class Rule extends OpsModel
 {
     protected $table = 'ops_rules';
 
-    public function toSpec(): RuleSpec
+    /**
+     * @param  string|null  $appLabel  added to the name, so every channel says which app it is about
+     * @param  bool  $applies  false resolves whatever the rule has open
+     */
+    public function toSpec(?string $appLabel = null, bool $applies = true): RuleSpec
     {
         return new RuleSpec(
             id: $this->id,
-            name: $this->name,
+            name: $appLabel === null ? $this->name : "{$this->name} · {$appLabel}",
             type: $this->type,
             signal: $this->signal,
             threshold: $this->threshold,
@@ -57,7 +62,7 @@ final class Rule extends OpsModel
             resolveAfterSeconds: $this->resolve_after_seconds,
             environments: array_values($this->environments ?? []),
             channels: array_values($this->channels ?? []),
-            active: $this->active,
+            active: $this->active && $applies,
             mutedUntil: $this->muted_until?->toDateTimeImmutable(),
             notifyOnResolve: $this->notify_on_resolve,
             remindWarnings: $this->remind_warnings ?? true,

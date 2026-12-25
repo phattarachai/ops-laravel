@@ -20,7 +20,7 @@ class CacheStreamRollup extends StreamRollup
     {
         $hour = $minute->startOfHour();
         $groups = $data->grouped();
-        $existing = CacheRollup::query()->where('bucket', $hour)->whereIn('key', array_map(strval(...), array_keys($groups)))->get()->keyBy('key');
+        $existing = CacheRollup::query()->where('app', $this->app)->where('bucket', $hour)->whereIn('key', array_map(strval(...), array_keys($groups)))->get()->keyBy('key');
         $now = now();
         $rows = [];
 
@@ -28,6 +28,7 @@ class CacheStreamRollup extends StreamRollup
             $current = $existing->get($key);
 
             $rows[] = [
+                'app' => $this->app,
                 'bucket' => $hour,
                 'key' => (string) $key,
                 'hits' => ($current->hits ?? 0) + ($metrics['h'] ?? 0),
@@ -38,7 +39,7 @@ class CacheStreamRollup extends StreamRollup
         }
 
         foreach (array_chunk($rows, 500) as $chunk) {
-            CacheRollup::query()->upsert($chunk, ['bucket', 'key'], ['hits', 'misses', 'updated_at']);
+            CacheRollup::query()->upsert($chunk, ['bucket', 'key', 'app'], ['hits', 'misses', 'updated_at']);
         }
     }
 }

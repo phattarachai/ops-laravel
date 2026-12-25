@@ -11,10 +11,13 @@ use Phattarachai\OpsCore\Alerts\IncidentStatus;
 use Phattarachai\OpsCore\Alerts\Severity;
 use Phattarachai\OpsCore\Health\HealthClassifier;
 use Phattarachai\OpsLaravel\Enums\JobRunStatus;
+use Phattarachai\OpsLaravel\Enums\Mode;
 use Phattarachai\OpsLaravel\Enums\OutgoingOutcome;
 use Phattarachai\OpsLaravel\Enums\ScheduleRunStatus;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\Incident;
 use Phattarachai\OpsLaravel\Models\JobRun;
+use Phattarachai\OpsLaravel\Models\MonitoredApp;
 use Phattarachai\OpsLaravel\Models\OutgoingRollup;
 use Phattarachai\OpsLaravel\Models\QueueSample;
 use Phattarachai\OpsLaravel\Models\RequestRollup;
@@ -24,6 +27,7 @@ use Phattarachai\OpsLaravel\Ops;
 use Phattarachai\OpsLaravel\Signals\BuiltInSignals;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
+use Phattarachai\OpsLaravel\Ui\Reports\Incidents\IncidentPresenter;
 use Phattarachai\OpsLaravel\Ui\Reports\Jobs\RunSql;
 use Phattarachai\OpsLaravel\Ui\TimeFilter;
 use Phattarachai\OpsLaravel\Ui\TimeRange;
@@ -36,6 +40,9 @@ use Throwable;
  */
 final readonly class OverviewReport
 {
+    /** Areas whose page shows one app at a time. */
+    private const array ONE_APP_AREAS = ['incoming', 'outgoing', 'jobs', 'schedules', 'system'];
+
     private TimeRange $range;
 
     public function __construct(private TimeFilter $filter)
@@ -46,23 +53,41 @@ final readonly class OverviewReport
     /** @return array{areas: list<array<string, mixed>>, attention: list<array<string, mixed>>} */
     public function props(): array
     {
-        $areas = collect(OpsCache::remember("overview:{$this->range->key}", fn (): array => [
+        $areas = collect($this->areas())->concat(AppScope::isRemote() ? [] : $this->hostBlocks())->values();
+        $allApps = Mode::isHub() && AppScope::current() === null;
+        $perApp = $allApps ? new AppsOverview($this->filter, $this)->props() : null;
+
+        return [
+            'areas' => $areas->map(fn (array $area): array => [
+                ...collect($area)->except('attention')->all(),
+                ...$allApps && in_array($area['key'], self::ONE_APP_AREAS, true) ? ['url' => null] : [],
+            ])->all(),
+            ...$perApp === null ? [] : ['apps' => $perApp['apps']],
+            'attention' => $areas
+                ->reject(fn (array $area): bool => $allApps && in_array($area['key'], self::ONE_APP_AREAS, true))
+                ->flatMap(fn (array $area): array => $area['attention'] ?? [])
+                ->concat(collect($perApp['attention'] ?? [])->where('area', '!=', 'Incidents'))
+                ->sortBy(fn (array $row): int => $row['tone'] === 'danger' ? 0 : 1)
+                ->values()
+                ->all(),
+        ];
+    }
+
+    /**
+     * The built-in blocks for the app in scope.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function areas(): array
+    {
+        return OpsCache::remember("overview:{$this->range->key}", fn (): array => [
             $this->incidents(),
             $this->incoming(),
             $this->outgoing(),
             $this->jobs(),
             $this->schedules(),
             $this->system(),
-        ]))->concat($this->hostBlocks())->values();
-
-        return [
-            'areas' => $areas->map(fn (array $area): array => collect($area)->except('attention')->all())->all(),
-            'attention' => $areas
-                ->flatMap(fn (array $area): array => $area['attention'] ?? [])
-                ->sortBy(fn (array $row): int => $row['tone'] === 'danger' ? 0 : 1)
-                ->values()
-                ->all(),
-        ];
+        ]);
     }
 
     public function dataUpdatedAt(): ?CarbonImmutable
@@ -79,13 +104,13 @@ final readonly class OverviewReport
     /** @return array<string, mixed> */
     private function incidents(): array
     {
-        $open = Incident::query()->with('rule')->where('status', IncidentStatus::Open)->latest('opened_at')->get();
+        $open = Incident::inScope()->with('rule')->where('status', IncidentStatus::Open)->latest('opened_at')->get();
         $critical = $open->where('severity', Severity::Critical)->count();
 
         return [
             'key' => 'incidents',
             'title' => 'Incidents',
-            'url' => route('ops.incidents'),
+            'url' => route('ops.incidents', AppScope::params()),
             'health' => match (true) {
                 $critical > 0 => $this->health('danger', 'Critical'),
                 $open->isNotEmpty() => $this->health('warning', 'Open'),
@@ -94,7 +119,7 @@ final readonly class OverviewReport
             'stats' => [
                 ['label' => 'Open', 'value' => number_format($open->count()), 'tone' => $open->isNotEmpty() ? 'warn' : null],
                 ['label' => 'Critical', 'value' => number_format($critical), 'tone' => $critical > 0 ? 'fail' : null],
-                ['label' => 'Opened in window', 'value' => number_format(Incident::query()->where('opened_at', '>=', $this->range->start)->count())],
+                ['label' => 'Opened in window', 'value' => number_format(Incident::inScope()->where('opened_at', '>=', $this->range->start)->count())],
             ],
             'chart' => ['kind' => 'runs', 'span' => $this->range->label, 'series' => []],
             'attention' => $open->map(fn (Incident $incident): array => $this->row(
@@ -103,8 +128,8 @@ final readonly class OverviewReport
                 $incident->severity === Severity::Critical ? 'danger' : 'warning',
                 $incident->severity === Severity::Critical ? 'Critical' : 'Warning',
                 (string) Format::date($incident->opened_at, 'j M H:i'),
-                route('ops.incidents.show', ['token' => $incident->id]),
-            ))->all(),
+                route('ops.incidents.show', ['token' => $incident->id, ...AppScope::params()]),
+            ) + (Mode::isHub() ? ['app' => IncidentPresenter::app($incident)] : []))->all(),
         ];
     }
 
@@ -285,8 +310,7 @@ final readonly class OverviewReport
     /** @return array<string, mixed> */
     private function system(): array
     {
-        $latestBucket = QueueSample::query()->max('bucket');
-        $backlog = $latestBucket === null ? 0 : (int) QueueSample::query()->where('bucket', $latestBucket)->sum('size');
+        $backlog = $this->backlog();
         $exceptions = (int) SignalRollup::query()->where('signal', BuiltInSignals::EXCEPTION)->where('bucket', '>=', $this->range->start)->sum('count');
 
         return [
@@ -305,6 +329,18 @@ final readonly class OverviewReport
             'chart' => ['kind' => 'runs', 'span' => $this->range->label, 'series' => []],
             'attention' => [],
         ];
+    }
+
+    /** The latest sample of each app: apps are sampled in different minutes. */
+    private function backlog(): int
+    {
+        if (Mode::isHub() && AppScope::current() === null) {
+            return array_sum(array_map(fn (string $app): int => AppScope::run($app, $this->backlog(...)), MonitoredApp::keys()));
+        }
+
+        $latestBucket = QueueSample::query()->max('bucket');
+
+        return $latestBucket === null ? 0 : (int) QueueSample::query()->where('bucket', $latestBucket)->sum('size');
     }
 
     /** @return list<array<string, mixed>> */

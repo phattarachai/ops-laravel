@@ -7,6 +7,7 @@ namespace Phattarachai\OpsLaravel\Samplers;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Queue\Factory as QueueFactory;
 use Illuminate\Contracts\Queue\Queue;
+use Phattarachai\OpsLaravel\Hub\AppKey;
 use Phattarachai\OpsLaravel\Models\QueueSample;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
@@ -17,12 +18,31 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final readonly class QueueSampler
 {
+    /** @var list<string> */
+    public const array DEPTHS = ['size', 'pending', 'delayed', 'reserved', 'oldest_wait_seconds'];
+
     public function __construct(private QueueFactory $queues, private OpsSettings $settings) {}
 
     public function sample(CarbonImmutable $minute): int
     {
+        $rows = $this->readAll($minute);
+
+        if ($rows !== []) {
+            QueueSample::query()->upsert(
+                array_map(fn (array $row): array => ['app' => AppKey::OWN, ...$row], $rows),
+                ['bucket', 'connection', 'queue', 'app'],
+                self::DEPTHS,
+            );
+        }
+
+        return count($rows);
+    }
+
+    /** @return list<array{bucket: CarbonImmutable, connection: string, queue: string, size: int, pending: int|null, delayed: int|null, reserved: int|null, oldest_wait_seconds: int|null}> */
+    public function readAll(CarbonImmutable $minute): array
+    {
         if (! $this->settings->bool('recorders.queues.enabled')) {
-            return 0;
+            return [];
         }
 
         $rows = [];
@@ -35,11 +55,7 @@ final readonly class QueueSampler
             }
         }
 
-        if ($rows !== []) {
-            QueueSample::query()->upsert($rows, ['bucket', 'connection', 'queue'], ['size', 'pending', 'delayed', 'reserved', 'oldest_wait_seconds']);
-        }
-
-        return count($rows);
+        return $rows;
     }
 
     /** @return list<array{0: string, 1: string}> */

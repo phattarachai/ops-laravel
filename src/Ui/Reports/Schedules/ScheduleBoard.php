@@ -15,7 +15,6 @@ use Phattarachai\OpsLaravel\Models\Deploy;
 use Phattarachai\OpsLaravel\Models\ScheduleRun;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
-use Phattarachai\OpsLaravel\Ui\Reports\Jobs\JobIdentity;
 use Phattarachai\OpsLaravel\Ui\Reports\Jobs\RunSql;
 use Phattarachai\OpsLaravel\Ui\TimeRange;
 use stdClass;
@@ -26,7 +25,8 @@ use stdClass;
  * 24 h (a tick with no run or skip starting within five minutes). Each cron expression's ticks
  * count only after the first recorded row with that expression, so a changed schedule never
  * judges the old one; the tick at that opening minute is left out. Ticks within the grace period
- * of an `ops_deploys` row are excused: cron can fire mid-cutover with nothing to record it.
+ * of an `ops_deploys` row are excused: cron can fire mid-cutover with nothing to record it. So are
+ * ticks whose telemetry a hub lost, see ScheduledTasks::gaps().
  */
 final class ScheduleBoard
 {
@@ -53,7 +53,7 @@ final class ScheduleBoard
      * @param  Collection<int, Event>  $events
      * @param  list<int>  $seen  sorted run / skip start timestamps
      * @param  array<string, CarbonImmutable>  $recordingSince  the task's first recorded row per expression
-     * @param  list<array{int, int}>  $excused  deploy windows, see deployWindows()
+     * @param  list<array{int, int}>  $excused  deploy windows and telemetry gaps, see deployWindows()
      */
     public static function missed(Collection $events, array $seen, array $recordingSince, array $excused = [], ?CarbonImmutable $now = null): ?int
     {
@@ -64,7 +64,7 @@ final class ScheduleBoard
         }
 
         $now ??= CarbonImmutable::now();
-        $to = $now->subMinutes(ScheduledTasks::GRACE_MINUTES);
+        $to = ScheduledTasks::judgedUntil($now);
         $ticks = $tracked
             ->groupBy(fn (Event $event): string => $event->getExpression())
             ->flatMap(fn (Collection $group, string $expression): array => ScheduledTasks::ticks($group, self::countFrom($recordingSince[$expression], $now), $to))
@@ -155,7 +155,7 @@ final class ScheduleBoard
         $last = self::lastRuns($scheduled);
         $recent = self::recentRuns();
         $recordingSince = self::recordingSince($scheduled, $recent);
-        $deploys = self::deployWindows();
+        $excused = [...self::deployWindows(), ...ScheduledTasks::gaps()];
 
         return $scheduled
             ->map(fn (Collection $events, string $task): array => self::row(
@@ -163,7 +163,7 @@ final class ScheduleBoard
                 $events,
                 $stats->get($task),
                 $last->get($task),
-                self::missed($events, self::startTimes($recent->get($task)), $recordingSince[$task] ?? [], $deploys),
+                self::missed($events, self::startTimes($recent->get($task)), $recordingSince[$task] ?? [], $excused),
             ))
             ->sortBy(fn (array $row): array => [array_search($row['health'], self::HEALTH_ORDER, true), $row['name']])
             ->values()
@@ -179,7 +179,7 @@ final class ScheduleBoard
     {
         $failed = $stats['failed'] ?? 0;
         $expressions = $events->map(fn (Event $event): string => $event->getExpression())->unique()->values()->all();
-        $nextDue = $events->map(fn (Event $event): CarbonImmutable => CarbonImmutable::instance($event->nextRunDate()))->min();
+        $nextDue = $events->map(fn (Event $event): CarbonImmutable => CarbonImmutable::instance($event->nextRunDate())->setTimezone((string) config('app.timezone')))->min();
         $p95 = $stats['p95'] ?? null;
 
         return [
@@ -189,7 +189,7 @@ final class ScheduleBoard
             'token' => Format::base64url($task),
             'expressions' => $expressions,
             'cadence' => CronCadence::describe($expressions),
-            'silenced' => JobIdentity::isSilenced($task),
+            'silenced' => ScheduledTasks::isSilenced($task),
             'next_due' => Format::date($nextDue),
             'next_due_at' => $nextDue?->toIso8601String(),
             'runs' => $stats['runs'] ?? 0,

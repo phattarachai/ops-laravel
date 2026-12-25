@@ -8,6 +8,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Phattarachai\OpsLaravel\Buffer\MinuteBuffer;
 use Phattarachai\OpsLaravel\Buffer\MinuteData;
+use Phattarachai\OpsLaravel\Hub\AppKey;
 use Phattarachai\OpsLaravel\Models\RollupLedger;
 
 /**
@@ -16,6 +17,9 @@ use Phattarachai\OpsLaravel\Models\RollupLedger;
  */
 abstract class StreamRollup
 {
+    /** The `app` of every row this writes: `''` for the app that owns the tables. */
+    protected string $app = AppKey::OWN;
+
     public function __construct(protected MinuteBuffer $buffer) {}
 
     abstract public function stream(): string;
@@ -23,6 +27,16 @@ abstract class StreamRollup
     public function foldHours(CarbonImmutable $fromHour, CarbonImmutable $toHour): int
     {
         return 0;
+    }
+
+    /** The same rollup, reading another app's buffer and writing that app's rows. */
+    public function forApp(string $app, MinuteBuffer $buffer): static
+    {
+        $rollup = clone $this;
+        $rollup->app = $app;
+        $rollup->buffer = $buffer;
+
+        return $rollup;
     }
 
     public function roll(CarbonImmutable $minute): bool
@@ -55,7 +69,7 @@ abstract class StreamRollup
     {
         try {
             return RollupLedger::query()->getConnection()->transaction(function () use ($minute, $data): bool {
-                RollupLedger::query()->create(['stream' => $this->stream(), 'bucket' => $minute]);
+                RollupLedger::query()->create(['app' => $this->app, 'stream' => $this->stream(), 'bucket' => $minute]);
                 $this->write($minute, $data);
 
                 return true;

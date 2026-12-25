@@ -104,6 +104,69 @@ Channels are configured on the Settings page, each with a **Send test** button:
 - **Slack** — an incoming-webhook URL, stored encrypted.
 - Your own: `Ops::channel('telegram', fn () => new TelegramChannel)` implementing `Phattarachai\OpsCore\Alerts\Contracts\IncidentChannel`.
 
+## Several apps, one dashboard
+
+Apps on one machine can share a dashboard. One app is the **hub**: it owns the `ops_*` tables, the dashboard and the
+alerts. The others are **recorders**: they have no `ops_*` tables, no dashboard and no alerts, hold no credentials for
+the hub's database, and only write to a Redis buffer they share with it. An app that sets no mode is `standalone`, which
+is everything above.
+
+```ini
+# the hub                     # each recorder
+OPS_MODE=hub                  OPS_MODE=recorder
+OPS_APP=hub                   OPS_APP=shop
+OPS_SHARED_REDIS_DB=0         OPS_SHARED_REDIS_DB=0
+```
+
+1. **Hub:** upgrade, set the variables, `php artisan migrate`, then `php artisan ops:install` (it adds the `app-health`
+   alert rule) and `npm run build`.
+2. **Recorder:** `composer require phattarachai/ops-laravel`, set the variables, `php artisan ops:install` (publishes the
+   config, nothing else), then `php artisan ops:report` to check it. That command is the only one on its scheduler.
+
+`OPS_APP` is a lower-case slug, unique among the apps. A recorder without a valid one records nothing, and `ops:report`
+says so. Recorders are configured in their own `config/ops.php`: the hub's Settings page changes the hub's recorders only.
+
+**The shared Redis.** Host and credentials come from one of the app's own connections (`OPS_SHARED_REDIS_CONNECTION`,
+default `default`). The database number and the key prefix don't: they are `OPS_SHARED_REDIS_DB` and
+`config('ops.shared.prefix')`, so apps with their own `REDIS_PREFIX` still meet the hub. Every app that can write there is
+trusted: it could write as another app.
+
+- **When the hub is down,** each app buffers up to `OPS_SHARED_MAX_MB` (default 16) and for three hours at most. At the
+  cap it drops new telemetry and counts what it dropped, so a Redis with `noeviction` never fills up because of Ops.
+- **When Redis is down,** a refused connection costs a recorder next to nothing. One that hangs costs about a second: the
+  0.5 s of `ops.shared.timeout_seconds`, twice, because Laravel connects a second time. That process then stops trying for
+  five seconds. Under php-fpm every request starts over, so while Redis hangs each request that records something waits
+  that second. Lower the timeout if that is too much.
+- **When something flushes that Redis database,** the telemetry the hub had not stored yet, up to two minutes, is lost and
+  the hub can't tell: it shows less traffic, not a gap. Give the buffer a database that nothing runs `FLUSHDB` on.
+- **High-water marks are per app.** An app whose minute fails to roll is retried from that minute on the next run, while
+  the others move on. A row the database refuses is skipped and reported; a minute that fails three runs in a row is given up.
+- **Telemetry of the apps is a minute behind the hub's own.** The hub leaves an app's newest closed minute for the next run,
+  because a minute already stored is not read again. Keep the clocks together (NTP): an app whose clock is more than a minute
+  behind the hub's loses telemetry. So does one that takes longer than a minute to write.
+- **Lost telemetry is not a missed run.** The hub remembers when it lost an app's telemetry (it was down for longer than
+  the buffer lasts, the buffer was full, Redis was out of reach) and doesn't judge the scheduled runs of that time.
+
+**What `ops:report` sends** every minute: the app's schedule with its timezones (how the hub knows a run was missed), its
+Horizon supervisors, release and environment, and its queue depths. It is also the heartbeat. The `app.health` probe turns
+critical when an app has not reported for `ops.hub.silent_after_minutes` (default 10), and warns when it lost telemetry or
+the hub is behind with storing it. An app in maintenance mode keeps reporting, and its skipped runs don't count as missed.
+If the hub can't read the shared Redis it alerts on that instead of calling every app silent.
+
+**Rules** are evaluated for each app separately by default, with an incident per app and the app's name in the notice. A
+rule can also be limited to one app, or count all apps together. A rule's environments are compared with the app's own.
+
+**The dashboard** opens on all apps: totals, a row per app, and what needs attention. Incoming, Outgoing, Jobs, Schedules
+and System show one app at a time, picked in the toolbar, because route, job and task names repeat between apps. User
+names and route URIs are resolved for the hub's own telemetry only.
+
+`php artisan ops:forget-app shop` takes a retired app off the hub. Its telemetry stays until retention removes it.
+
+### Moving from standalone apps to a hub
+
+An app that becomes a recorder leaves its own `ops_*` tables behind, unread. The hub starts its history from the first
+report. Drop the old tables when you no longer need them.
+
 ## Host hooks
 
 ```php
