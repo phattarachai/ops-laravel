@@ -15,6 +15,7 @@ use Phattarachai\OpsLaravel\Console\ReportCommand;
 use Phattarachai\OpsLaravel\Enums\ScheduleRunStatus;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 use Phattarachai\OpsLaravel\Support\OpsContext;
+use Symfony\Component\Uid\Ulid;
 
 /**
  * Schedule runs of a recorder app. A run gets a ULID here: it goes into the buffer twice, at start
@@ -81,11 +82,42 @@ final class SharedScheduleRecorder extends ScheduleRecorder
     #[Override]
     protected function adopt(string $command): void
     {
-        $uid = $_ENV[self::RUN_VARIABLE] ?? getenv(self::RUN_VARIABLE);
+        $uid = $this->inheritedUid();
 
-        is_string($uid) && Str::isUlid($uid)
-            ? OpsContext::stampScheduleRunUid($uid)
-            : OpsContext::stampOrigin(OpsContext::CONSOLE);
+        $uid === null ? OpsContext::stampOrigin(OpsContext::CONSOLE) : OpsContext::stampScheduleRunUid($uid);
+    }
+
+    #[Override]
+    protected function detach(Event $task): void
+    {
+        unset($this->opened[$task->mutexName()]);
+        $this->shareWithChild(null);
+        OpsContext::stampOrigin(OpsContext::CONSOLE);
+    }
+
+    #[Override]
+    protected function closeDetached(Event $task, ScheduleRunStatus $status): void
+    {
+        $uid = $this->inheritedUid();
+
+        if ($uid === null || self::isOwnTask($task)) {
+            return;
+        }
+
+        // The ULID holds the time of the start, which this process has no other way to know.
+        $startedMs = (int) Ulid::fromString($uid)->getDateTime()->format('Uv');
+        $finishedMs = (int) CarbonImmutable::now()->getTimestampMs();
+
+        $this->write([
+            'uid' => $uid,
+            'task' => self::taskName($task),
+            'expression' => $task->getExpression(),
+            'status' => $status->value,
+            'started_ms' => $startedMs,
+            'finished_ms' => $finishedMs,
+            'duration_ms' => max(0, $finishedMs - $startedMs),
+            'exit_code' => $task->exitCode,
+        ]);
     }
 
     #[Override]
@@ -111,7 +143,7 @@ final class SharedScheduleRecorder extends ScheduleRecorder
     private function entry(Event $task, ScheduleRunStatus $status, CarbonImmutable $at): array
     {
         return [
-            'uid' => (string) Str::ulid(),
+            'uid' => (string) Str::ulid($at),
             'task' => self::taskName($task),
             'expression' => $task->getExpression(),
             'status' => $status->value,
@@ -123,6 +155,13 @@ final class SharedScheduleRecorder extends ScheduleRecorder
     private function write(array $entry): void
     {
         $this->buffer->add(self::STREAM, now(), [], members: [json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR)]);
+    }
+
+    private function inheritedUid(): ?string
+    {
+        $uid = $_ENV[self::RUN_VARIABLE] ?? getenv(self::RUN_VARIABLE);
+
+        return is_string($uid) && Str::isUlid($uid) ? $uid : null;
     }
 
     /** Symfony Process hands $_ENV and getenv() down to the task's shell. */

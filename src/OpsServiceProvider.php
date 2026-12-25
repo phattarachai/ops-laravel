@@ -8,6 +8,7 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Cache\Events\CacheHit;
 use Illuminate\Cache\Events\CacheMissed;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskSkipped;
@@ -203,6 +204,7 @@ final class OpsServiceProvider extends ServiceProvider
 
         Event::listen(fn (ScheduledTaskStarting $event) => $this->app->make(ScheduleRecorder::class)->starting($event));
         Event::listen(fn (ScheduledTaskFinished $event) => $this->app->make(ScheduleRecorder::class)->finished($event));
+        Event::listen(fn (ScheduledBackgroundTaskFinished $event) => $this->app->make(ScheduleRecorder::class)->backgroundFinished($event));
         Event::listen(fn (ScheduledTaskFailed $event) => $this->app->make(ScheduleRecorder::class)->failed($event));
         Event::listen(fn (ScheduledTaskSkipped $event) => $this->app->make(ScheduleRecorder::class)->skipped($event));
         Event::listen(fn (CommandStarting $event) => $this->app->make(ScheduleRecorder::class)->commandStarting($event));

@@ -98,6 +98,10 @@ no run or skip starting within 5 minutes after it. Three things keep that count 
   doesn't read as missed. These rows come from the scheduler process itself, which makes them a more reliable signal
   than guessing the length of a deploy.
 
+A `->runInBackground()` task shows as `running` until its process ends, then gets the real exit code and duration from
+Laravel's `schedule:finish`. A process that is killed before that leaves its run `running`. So does a background task of a
+recorder app that runs `->user()` through a `sudo` that drops the environment, which is how the run is recognised.
+
 Channels are configured on the Settings page, each with a **Send test** button:
 
 - **Mail** (on by default) — recipients, sender and one of your `config('mail.mailers')`.

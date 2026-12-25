@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskSkipped;
 use Illuminate\Console\Events\ScheduledTaskStarting;
@@ -33,6 +34,52 @@ it('records a scheduled run from start to finish and stamps the schedule origin'
         ->expression->toBe('0 * * * *')
         ->status->toBe(ScheduleRunStatus::Failed)
         ->exit_code->toBe(1);
+});
+
+it('keeps a background run open until it really ends', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-10-13 03:00:00'));
+    $task = app(Schedule::class)->command('inspire')->daily()->runInBackground();
+
+    event(new ScheduledTaskStarting($task));
+    $runId = OpsContext::scheduleRunId();
+    event(new ScheduledTaskFinished($task, 0.01));
+
+    expect(ScheduleRun::query()->sole())->status->toBe(ScheduleRunStatus::Running)->finished_at->toBeNull()
+        ->and(OpsContext::origin())->toBe('console');
+
+    // The schedule:finish process: it boots with the context the scheduler had when it launched the task.
+    ScheduleRun::query()->create(['task' => 'inspire', 'expression' => '0 0 * * *', 'status' => ScheduleRunStatus::Running, 'started_at' => now()->addMinute()]);
+    OpsContext::stampOrigin('schedule', $runId);
+    $this->travelTo(CarbonImmutable::parse('2026-10-13 03:02:00'));
+    event(new CommandStarting('schedule:finish', new ArrayInput([]), new NullOutput));
+    $task->exitCode = 1;
+    event(new ScheduledBackgroundTaskFinished($task));
+
+    expect(ScheduleRun::query()->findOrFail($runId))
+        ->status->toBe(ScheduleRunStatus::Failed)
+        ->exit_code->toBe(1)
+        ->duration_ms->toBe(120_000)
+        ->and(ScheduleRun::query()->where('status', ScheduleRunStatus::Running)->count())->toBe(1);
+});
+
+it('closes the latest open run of a background task that lost its context', function (): void {
+    $task = app(Schedule::class)->command('inspire')->daily()->runInBackground();
+    event(new ScheduledTaskStarting($task));
+    event(new ScheduledTaskFinished($task, 0.01));
+
+    $task->exitCode = 0;
+    event(new ScheduledBackgroundTaskFinished($task));
+
+    expect(ScheduleRun::query()->sole()->status)->toBe(ScheduleRunStatus::Success);
+});
+
+it('closes a background run at once when the previous one still holds the lock', function (): void {
+    $task = app(Schedule::class)->command('inspire')->everyMinute()->withoutOverlapping()->runInBackground();
+    event(new ScheduledTaskStarting($task));
+    $task->skippedBecauseOverlapping = true;
+    event(new ScheduledTaskFinished($task, 0.0));
+
+    expect(ScheduleRun::query()->sole()->finished_at)->not->toBeNull();
 });
 
 it('records a skipped run', function (): void {

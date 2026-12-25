@@ -7,6 +7,7 @@ namespace Phattarachai\OpsLaravel\Recorders;
 use Carbon\CarbonImmutable;
 use Cron\CronExpression;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskSkipped;
@@ -26,7 +27,8 @@ use Throwable;
 /**
  * One ops_schedule_runs row per scheduled run, plus `skipped` rows when a filter said no or the
  * app was in maintenance mode. A `->command()` task's child process adopts the parent's running
- * row on CommandStarting.
+ * row on CommandStarting. A `->runInBackground()` run is only launched by the scheduler: its row stays
+ * open until the `schedule:finish` process reports how it ended.
  */
 class ScheduleRecorder
 {
@@ -49,9 +51,19 @@ class ScheduleRecorder
 
     public function finished(ScheduledTaskFinished $event): void
     {
-        $status = ($event->task->exitCode ?? 0) === 0 ? ScheduleRunStatus::Success : ScheduleRunStatus::Failed;
+        if ($event->task->runInBackground && ! $event->task->skippedBecauseOverlapping) {
+            $this->guard(fn () => $this->detach($event->task));
 
-        $this->close($event->task, $status, ['exit_code' => $event->task->exitCode]);
+            return;
+        }
+
+        $this->close($event->task, self::outcomeOf($event->task), ['exit_code' => $event->task->exitCode]);
+    }
+
+    /** Fired in the `schedule:finish` process, which knows the run from the environment it inherits. */
+    public function backgroundFinished(ScheduledBackgroundTaskFinished $event): void
+    {
+        $this->guard(fn () => $this->closeDetached($event->task, self::outcomeOf($event->task)));
     }
 
     public function failed(ScheduledTaskFailed $event): void
@@ -71,6 +83,11 @@ class ScheduleRecorder
     {
         if ($event->command === 'schedule:run') {
             $this->recordMaintenanceSkips();
+        }
+
+        // It carries the context of the run it is about to close.
+        if ($event->command === 'schedule:finish') {
+            return;
         }
 
         $this->guard(fn () => $this->adopt((string) $event->command));
@@ -168,6 +185,37 @@ class ScheduleRecorder
                 'duration_ms' => (int) $run->started_at->diffInMilliseconds($finishedAt),
             ]);
         });
+    }
+
+    protected static function outcomeOf(Event $task): ScheduleRunStatus
+    {
+        return ($task->exitCode ?? 0) === 0 ? ScheduleRunStatus::Success : ScheduleRunStatus::Failed;
+    }
+
+    /** The run goes on without this process. */
+    protected function detach(Event $task): void
+    {
+        unset($this->running[$task->mutexName()]);
+        OpsContext::stampOrigin(OpsContext::CONSOLE);
+    }
+
+    protected function closeDetached(Event $task, ScheduleRunStatus $status): void
+    {
+        $open = ScheduleRun::query()
+            ->where('app', AppKey::OWN)
+            ->where('task', self::taskName($task))
+            ->where('status', ScheduleRunStatus::Running);
+
+        // Without the context (the task runs as another user), the latest open run of the task is the best guess.
+        $run = (clone $open)->find(OpsContext::scheduleRunId()) ?? $open->latest('started_at')->first();
+        $finishedAt = now();
+
+        $run?->update([
+            'exit_code' => $task->exitCode,
+            'status' => $status,
+            'finished_at' => $finishedAt,
+            'duration_ms' => (int) $run->started_at->diffInMilliseconds($finishedAt),
+        ]);
     }
 
     protected function guard(callable $callback): void
