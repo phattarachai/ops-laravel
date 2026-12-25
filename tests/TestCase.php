@@ -64,8 +64,14 @@ abstract class TestCase extends BaseTestCase
         $app['config']->set('app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
         $app['config']->set('ops.buffer.driver', 'array');
         $app['config']->set('cache.default', 'array');
+        $app['config']->set('ops.shared.database', self::REDIS_DATABASE);
         $app['config']->set('database.redis.default.database', self::REDIS_DATABASE);
+        $app['config']->set('database.redis.default.url');
+        $app['config']->set('database.redis.cache.database', self::REDIS_DATABASE);
+        $app['config']->set('database.redis.cache.url');
         $app['config']->set('database.default', 'testing');
+        // Nothing else to connect to: the framework's own entries point at a local server by default.
+        $app['config']->set('database.connections', ['testing' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '', 'foreign_key_constraints' => false]]);
         $app['config']->set('view.paths', [__DIR__.'/resources/views']);
         $app['config']->set('inertia.testing.ensure_pages_exist', false);
 

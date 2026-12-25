@@ -5,9 +5,17 @@ declare(strict_types=1);
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\ServiceProvider;
 use Phattarachai\OpsLaravel\OpsServiceProvider;
+use Phattarachai\OpsLaravel\Tests\TestCase;
 
 it('boots the service provider', function () {
     expect($this->app->getProvider(OpsServiceProvider::class))->toBeInstanceOf(OpsServiceProvider::class);
+});
+
+it('can reach no database but its own', function () {
+    expect(array_keys(config('database.connections')))->toBe(['testing'])
+        ->and(config('ops.shared.database'))->toBe(TestCase::REDIS_DATABASE)
+        ->and(config('database.redis.default.database'))->toBe(TestCase::REDIS_DATABASE)
+        ->and(config('database.redis.cache.database'))->toBe(TestCase::REDIS_DATABASE);
 });
 
 it('merges the package config defaults', function () {
