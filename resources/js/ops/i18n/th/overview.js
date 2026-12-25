@@ -2,6 +2,7 @@ export default {
     Apps: 'แอป',
     'Last report': 'ส่งข้อมูลล่าสุด',
     Silent: 'เงียบ',
+    'Silent since :time': 'เงียบตั้งแต่ :time',
     'Failed jobs': 'Job ที่ fail',
     'Failed schedules': 'Schedule ที่ fail',
     Succeeded: 'สำเร็จ',

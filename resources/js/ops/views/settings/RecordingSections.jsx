@@ -1,3 +1,5 @@
+import { usePage } from '@inertiajs/react'
+
 import { t } from '../../i18n'
 import { Section } from '../../ui/Section'
 import { ListField, TextField, Toggle } from './fields'
@@ -12,8 +14,10 @@ function Recorder({ form, name, label, hint, children }) {
 }
 
 export function RecordersSection({ form }) {
+    const { ops } = usePage().props
+
     return (
-        <Section title={t('Recorders')}>
+        <Section title={ops?.apps ? t('Recorders of :app only', { app: ops.app_name }) : t('Recorders')} hint={ops?.apps && t('Other apps use their own config/ops.php')}>
             <div className="space-y-3">
                 <Recorder form={form} name="requests" label={t('Incoming requests')}>
                     <div className="grid gap-2 sm:grid-cols-2">

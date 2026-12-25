@@ -66,6 +66,15 @@ it('marks a silent app', function (): void {
     $this->get(route('ops.overview'))->assertInertia(fn (AssertableInertia $page) => $page->where('apps.1.health', ['tone' => 'danger', 'label' => 'Silent'])->etc());
 });
 
+it("says on a silent app's own pages since when it is silent", function (): void {
+    MonitoredApp::query()->where('app', 'blog')->update(['last_seen_at' => now()->subHour()]);
+    $silentSince = fn (string $app): ?string => $this->get(route('ops.schedules', ['app' => $app]))->inertiaProps('ops.apps.silent_since');
+
+    expect($silentSince('blog'))->toBe('8 Oct 09:15')
+        ->and($silentSince('shop'))->toBeNull()
+        ->and($silentSince('self'))->toBeNull();
+});
+
 it('shows one app and remembers the choice for the next page', function (): void {
     $token = Format::base64url('App\Jobs\Sync');
 

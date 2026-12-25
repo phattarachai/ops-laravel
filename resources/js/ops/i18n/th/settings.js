@@ -24,6 +24,8 @@ export default {
     'Last sent :time': 'ส่งล่าสุด :time',
     'Last attempt failed :time': 'ส่งล่าสุดไม่สำเร็จ :time',
     Recorders: 'ตัวบันทึก',
+    'Recorders of :app only': 'ตัวบันทึกของ :app เท่านั้น',
+    'Other apps use their own config/ops.php': 'แอปอื่นใช้ config/ops.php ของตัวเอง',
     'Incoming requests': 'Request ขาเข้า',
     'Record paths': 'Path ที่บันทึก',
     'One pattern per line, * matches anything': 'บรรทัดละหนึ่ง pattern, * แทนอะไรก็ได้',

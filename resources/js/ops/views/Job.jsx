@@ -17,6 +17,7 @@ import { relative } from '../lib/time'
 import { OpsPage } from '../shell/OpsPage'
 import { Badge } from '../ui/Badge'
 import { DataTable } from '../ui/DataTable'
+import { HealthBadge } from '../ui/HealthBadge'
 import { Section } from '../ui/Section'
 import { SectionGrid } from '../ui/SectionGrid'
 import { JobDays, JobStripLegend } from './jobs/JobStrip'
@@ -126,7 +127,7 @@ function Heading({ job, summary, queues, indexUrl }) {
             <h1 className="text-sm font-semibold text-zinc-900" title={job.job_class}>
                 {job.job}
             </h1>
-            {summary && <Badge tone={summary.health_color}>{t(summary.health_label)}</Badge>}
+            {summary && <HealthBadge tone={summary.health_color} label={summary.health_label} />}
             {job.silenced && <Badge>silenced</Badge>}
             <span className="rounded-sm bg-zinc-100 px-1.5 text-[0.6875rem] text-zinc-600">{job.group}</span>
             {queues.map((queue) => (

@@ -13,6 +13,7 @@ import { relative } from '../lib/time'
 import { OpsPage } from '../shell/OpsPage'
 import { Badge } from '../ui/Badge'
 import { DataTable } from '../ui/DataTable'
+import { HealthBadge } from '../ui/HealthBadge'
 import { Section } from '../ui/Section'
 import { SectionGrid } from '../ui/SectionGrid'
 import { cadenceLabel } from './schedules/cadence'
@@ -59,7 +60,7 @@ function Heading({ name, task, summary, indexUrl }) {
             </Link>
             <span className="text-zinc-300">/</span>
             <h1 className="text-sm font-semibold text-zinc-900">{name}</h1>
-            {summary && <Badge tone={summary.health_color}>{t(summary.health_label)}</Badge>}
+            {summary && <HealthBadge tone={summary.health_color} label={summary.health_label} />}
             {summary && (
                 <span className="rounded-sm bg-zinc-100 px-1.5 text-[0.6875rem] text-zinc-600" title={summary.expressions.join(' · ')}>
                     {cadenceLabel(summary.cadence)}

@@ -4,8 +4,8 @@ import { t } from '../../i18n'
 import { duration } from '../../lib/chart'
 import { cn } from '../../lib/cn'
 import { number } from '../../lib/format'
-import { Badge } from '../../ui/Badge'
 import { DataTable } from '../../ui/DataTable'
+import { HealthBadge } from '../../ui/HealthBadge'
 import { deviationLabel, SPARK_SEGMENTS } from './shared'
 
 const dark = (endpoint) => endpoint.is_dark
@@ -28,7 +28,7 @@ function columns() {
             label: t('Health'),
             sortable: true,
             sortValue: (endpoint) => endpoint.health_rank,
-            render: (endpoint) => <Badge tone={endpoint.health_tone}>{t(endpoint.health_label)}</Badge>,
+            render: (endpoint) => <HealthBadge tone={endpoint.health_tone} label={endpoint.health_label} />,
         },
         { key: 'spark', label: t('Outcomes'), render: (endpoint) => <SparkBars series={endpoint.is_dark ? [] : endpoint.spark} segments={SPARK_SEGMENTS} width={80} height={18} /> },
         { key: 'calls', label: t('Calls'), align: 'right', sortable: true, sortDir: 'desc', sortValue: (endpoint) => (dark(endpoint) ? null : endpoint.calls), render: (endpoint) => (dark(endpoint) ? '—' : number(endpoint.calls)) },

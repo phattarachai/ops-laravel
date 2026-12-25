@@ -80,7 +80,7 @@ final class MonitoredApp extends OpsModel
         return $this->fill(['gaps' => $merged]);
     }
 
-    /** Makes the app's health a warning for a while, see AppHealthProbe. */
+    /** Makes the app's health a warning for a while, see AppHealthProbe. 0 writes: how many is unknown. */
     public function recordLoss(int $writes): self
     {
         return $this->fill(['dropped' => $this->dropped + $writes, 'dropped_at' => CarbonImmutable::now()]);

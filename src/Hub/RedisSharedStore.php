@@ -11,8 +11,13 @@ final class RedisSharedStore implements SharedStore
 {
     private const string APPS = 'apps';
 
+    private const string LAST_DRAIN = 'last-drain';
+
     /** Refreshed by every report, so it only goes when no app has reported for a week. */
     private const int APPS_TTL_SECONDS = 7 * 86400;
+
+    /** Refreshed by every drain. */
+    private const int LAST_DRAIN_TTL_SECONDS = 7 * 86400;
 
     private const string TAKE_DROPPED = <<<'LUA'
         local dropped = redis.call('HMGET', KEYS[1], 'count', 'from', 'to')
@@ -66,6 +71,18 @@ final class RedisSharedStore implements SharedStore
         [$count, $from, $to] = array_pad((array) SharedConnection::script(self::TAKE_DROPPED, [RedisSharedBuffer::droppedKey($app)]), 3, null);
 
         return new DroppedWrites((int) $count, $this->minute($from), $this->minute($to));
+    }
+
+    public function lastDrain(): ?CarbonImmutable
+    {
+        $timestamp = SharedConnection::open()->get(self::LAST_DRAIN);
+
+        return is_numeric($timestamp) ? CarbonImmutable::createFromTimestamp((int) $timestamp) : null;
+    }
+
+    public function markDrain(CarbonImmutable $at): void
+    {
+        SharedConnection::open()->setEx(self::LAST_DRAIN, self::LAST_DRAIN_TTL_SECONDS, (string) $at->getTimestamp());
     }
 
     public function forget(string $app): void

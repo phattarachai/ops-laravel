@@ -50,7 +50,7 @@ final class UiPage
     /**
      * The app filter of a hub.
      *
-     * @return array{selected: string, options: list<array{value: string, label: string}>}
+     * @return array{selected: string, silent_since: ?string, options: list<array{value: string, label: string}>}
      */
     private static function apps(): array
     {
@@ -58,8 +58,17 @@ final class UiPage
 
         return [
             'selected' => $current === null ? AppKey::ALL : AppKey::token($current),
+            'silent_since' => self::silentSince(),
             'options' => array_map(fn (string $app): array => ['value' => AppKey::token($app), 'label' => AppKey::label($app)], MonitoredApp::keys()),
         ];
+    }
+
+    /** When the selected app was last heard, once that is too long ago. */
+    private static function silentSince(): ?string
+    {
+        $app = AppScope::isRemote() ? MonitoredApp::query()->where('app', AppScope::current())->first() : null;
+
+        return $app?->isSilent() === true ? Format::date($app->last_seen_at) : null;
     }
 
     /** @return array{flash?: array{message: array{message: string, tone: string}}} */

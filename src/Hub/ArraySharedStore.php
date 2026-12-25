@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phattarachai\OpsLaravel\Hub;
 
+use Carbon\CarbonImmutable;
 use Phattarachai\OpsLaravel\Buffer\ArrayMinuteBuffer;
 use Phattarachai\OpsLaravel\Buffer\MinuteBuffer;
 
@@ -15,6 +16,8 @@ final class ArraySharedStore implements SharedStore
 
     /** @var array<string, array<string, mixed>> */
     private array $beats = [];
+
+    private ?CarbonImmutable $lastDrain = null;
 
     public function buffer(string $app): MinuteBuffer
     {
@@ -39,6 +42,16 @@ final class ArraySharedStore implements SharedStore
     public function takeDropped(string $app): DroppedWrites
     {
         return new DroppedWrites;
+    }
+
+    public function lastDrain(): ?CarbonImmutable
+    {
+        return $this->lastDrain;
+    }
+
+    public function markDrain(CarbonImmutable $at): void
+    {
+        $this->lastDrain = $at;
     }
 
     public function forget(string $app): void

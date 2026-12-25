@@ -13,7 +13,7 @@ import { t } from '../i18n'
 import { duration } from '../lib/chart'
 import { number } from '../lib/format'
 import { OpsPage } from '../shell/OpsPage'
-import { Badge } from '../ui/Badge'
+import { HealthBadge } from '../ui/HealthBadge'
 import { Section } from '../ui/Section'
 import { SectionGrid } from '../ui/SectionGrid'
 import { StatusTable } from './outgoing/StatusTable'
@@ -26,7 +26,7 @@ function Heading({ endpoint, backUrl }) {
                 <ChevronLeft className="size-4" />
             </Link>
             <h1 className="text-sm font-semibold break-all text-zinc-900">{endpoint.endpoint}</h1>
-            <Badge tone={endpoint.health_tone}>{t(endpoint.health_label)}</Badge>
+            <HealthBadge tone={endpoint.health_tone} label={endpoint.health_label} />
         </div>
     )
 }

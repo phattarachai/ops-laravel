@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use Phattarachai\OpsCore\Alerts\ProbeLevel;
 use Phattarachai\OpsLaravel\Hub\AppScope;
+use Phattarachai\OpsLaravel\Hub\ArraySharedStore;
 use Phattarachai\OpsLaravel\Hub\DroppedWrites;
 use Phattarachai\OpsLaravel\Hub\SharedStore;
 use Phattarachai\OpsLaravel\Models\Deploy;
@@ -248,4 +249,44 @@ it('dates a release from when the app first ran it, not from when the hub was ba
     rollupAt('2026-10-08 16:02:02');
 
     expect(Deploy::query()->where('release', 'v2')->sole()->deployed_at->format('H:i'))->toBe('11:30');
+});
+
+it('records a gap when the shared store was emptied or rolled back, and only then', function (?string $lastDrain): void {
+    beatFrom('shop', HOURLY);
+    rollupAt('2026-10-08 10:17:02');
+    rollupAt('2026-10-08 10:18:02');
+
+    expect(MonitoredApp::query()->sole()->gaps)->toBeNull();
+
+    $store = app()->instance(SharedStore::class, new ArraySharedStore);
+    $lastDrain === null ?: $store->markDrain(CarbonImmutable::parse($lastDrain));
+    beatFrom('shop', HOURLY);
+    rollupAt('2026-10-08 10:19:02');
+
+    $gap = [[now()->setTime(10, 17)->getTimestamp(), now()->setTime(10, 19, 59)->getTimestamp()]];
+    expect(MonitoredApp::query()->sole()->gaps)->toBe($gap)
+        ->and(probe(BuiltInSignals::APP_HEALTH, 'shop'))->level->toBe(ProbeLevel::Warning)->message->toContain('emptied');
+
+    rollupAt('2026-10-08 10:20:02');
+
+    expect(MonitoredApp::query()->sole()->gaps)->toBe($gap);
+})->with(['flushed' => [null], 'restarted from an old snapshot' => ['2026-10-08 10:17:00']]);
+
+it('does not call a run missed that a flush took', function (): void {
+    runHourly(1, 9, rollup: true);
+    $this->travelTo(CarbonImmutable::parse('2026-10-08 10:00:05'));
+    beatFrom('shop', HOURLY);
+    sendFrom('shop', 'run', runEntry('R10'));
+    app()->instance(SharedStore::class, new ArraySharedStore);
+    beatFrom('shop', HOURLY);
+
+    hubAlertsAt('2026-10-08 10:01:02');
+
+    foreach (range(2, 12) as $minute) {
+        $this->travelTo(CarbonImmutable::parse('2026-10-08 10:00:30')->addMinutes($minute - 1));
+        beatFrom('shop', HOURLY);
+        hubAlertsAt(CarbonImmutable::parse('2026-10-08 10:00:02')->addMinutes($minute)->toDateTimeString());
+    }
+
+    expect(probe(BuiltInSignals::SCHEDULE_HEALTH, 'backup')->level)->toBe(ProbeLevel::Ok);
 });

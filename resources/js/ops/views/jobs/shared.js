@@ -28,10 +28,6 @@ export function statusFilters() {
     ]
 }
 
-export function healthLabel(job) {
-    return t(job.health_label)
-}
-
 const HEALTH_RANK = { incident: 0, degraded: 1, ok: 2 }
 
 export function healthRank(job) {
