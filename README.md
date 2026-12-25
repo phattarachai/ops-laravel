@@ -100,7 +100,8 @@ no run or skip starting within 5 minutes after it. Three things keep that count 
 
 A `->runInBackground()` task shows as `running` until its process ends, then gets the real exit code and duration from
 Laravel's `schedule:finish`. A process that is killed before that leaves its run `running`. So does a background task of a
-recorder app that runs `->user()` through a `sudo` that drops the environment, which is how the run is recognised.
+recorder app that runs `->user()` through a `sudo` that drops the environment, which is how the run is recognised,
+and on Laravel 12 a background run that `withoutOverlapping()` held back.
 
 Channels are configured on the Settings page, each with a **Send test** button:
 

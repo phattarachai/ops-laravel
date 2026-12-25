@@ -51,7 +51,7 @@ class ScheduleRecorder
 
     public function finished(ScheduledTaskFinished $event): void
     {
-        if ($event->task->runInBackground && ! $event->task->skippedBecauseOverlapping) {
+        if (self::isDetached($event->task)) {
             $this->guard(fn () => $this->detach($event->task));
 
             return;
@@ -190,6 +190,12 @@ class ScheduleRecorder
     protected static function outcomeOf(Event $task): ScheduleRunStatus
     {
         return ($task->exitCode ?? 0) === 0 ? ScheduleRunStatus::Success : ScheduleRunStatus::Failed;
+    }
+
+    /** A background task goes on after its launch, unless an overlapping run stopped the launch. Laravel 12 does not tell. */
+    protected static function isDetached(Event $task): bool
+    {
+        return $task->runInBackground && data_get($task, 'skippedBecauseOverlapping') !== true;
     }
 
     /** The run goes on without this process. */
