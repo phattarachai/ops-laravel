@@ -7,6 +7,7 @@ namespace Phattarachai\OpsLaravel\Http\Controllers;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Response;
 use Phattarachai\OpsCore\Alerts\IncidentStatus;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\Incident;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
 use Phattarachai\OpsLaravel\Ui\Reports\Incidents\IncidentDetail;
@@ -32,7 +33,7 @@ final class IncidentsController
         return UiPage::render('incidents.show', [
             ...new IncidentDetail($incident)->toProps(),
             'resolve_url' => route('ops.incidents.resolve', ['incident' => $incident->id]),
-            'back_url' => route('ops.incidents'),
+            'back_url' => route('ops.incidents', AppScope::params()),
         ]);
     }
 

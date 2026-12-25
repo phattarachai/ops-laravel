@@ -11,6 +11,7 @@ use DateTimeZone;
 use Illuminate\Console\Scheduling\CacheEventMutex;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Collection;
 use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\MonitoredApp;
@@ -34,6 +35,9 @@ final class ScheduledTasks
         if (AppScope::isRemote()) {
             return self::remoteEvents();
         }
+
+        // A web request has not loaded routes/console.php, where most apps keep their schedule.
+        app(Kernel::class)->bootstrap();
 
         return collect(app(Schedule::class)->events())
             ->filter(fn (Event $event): bool => $event->runsInEnvironment(app()->environment()))

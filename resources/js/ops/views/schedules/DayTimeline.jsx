@@ -41,6 +41,22 @@ function NowLine({ scale, now }) {
     return <span className="absolute inset-y-0 z-10 w-px bg-ops-accent" style={{ left: scale.left(now) }} />
 }
 
+function hourTone(cell) {
+    if (cell.failed > 0) {
+        return 'bg-ops-fail'
+    }
+
+    if (cell.runs > 0) {
+        return 'bg-ops-schedule'
+    }
+
+    if (cell.skipped > 0) {
+        return 'bg-ops-other'
+    }
+
+    return cell.missed ? 'bg-ops-warn/40' : 'bg-transparent'
+}
+
 function hourTitle(hour, cell, perHour) {
     return [
         `${String(hour).padStart(2, '0')}:00 · ${cell.runs}/${perHour} runs`,
@@ -63,7 +79,7 @@ function HourCells({ task, scale, now }) {
             <span
                 key={hour}
                 title={hourTitle(hour, cell, perHour)}
-                className={cn('absolute inset-y-1.5 rounded-[2px]', future ? 'bg-transparent' : cell.failed > 0 ? 'bg-ops-fail' : cell.runs === 0 ? 'bg-ops-warn/40' : 'bg-ops-schedule')}
+                className={cn('absolute inset-y-1.5 rounded-[2px]', future ? 'bg-transparent' : hourTone(cell))}
                 style={{ left: `calc(${scale.left(hour * 60)} + 1px)`, width: `calc(${scale.width(60)} - 2px)`, opacity: future || cell.failed > 0 || cell.runs === 0 ? 1 : 0.35 + ratio * 0.65 }}
             />
         )
@@ -145,12 +161,10 @@ function Row({ task, scale, now }) {
     )
 }
 
-export function DayTimeline({ groups, isToday, toolbar }) {
+export function DayTimeline({ groups, now, toolbar }) {
     const [rangeKey, setRangeKey] = useState('0-24')
     const options = ranges()
     const scale = scaleFor(options.find((option) => option.value === rangeKey))
-    const current = new Date()
-    const now = isToday ? current.getHours() * 60 + current.getMinutes() : null
 
     return (
         <div className="rounded border border-zinc-200 bg-white">

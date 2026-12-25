@@ -137,6 +137,8 @@ trusted: it could write as another app.
   0.5 s of `ops.shared.timeout_seconds`, twice, because Laravel connects a second time. That process then stops trying for
   five seconds. Under php-fpm every request starts over, so while Redis hangs each request that records something waits
   that second. Lower the timeout if that is too much.
+- **When something flushes that Redis database,** the telemetry the hub had not stored yet, up to two minutes, is lost and
+  the hub can't tell: it shows less traffic, not a gap. Give the buffer a database that nothing runs `FLUSHDB` on.
 - **High-water marks are per app.** An app whose minute fails to roll is retried from that minute on the next run, while
   the others move on. A row the database refuses is skipped and reported; a minute that fails three runs in a row is given up.
 - **Telemetry of the apps is a minute behind the hub's own.** The hub leaves an app's newest closed minute for the next run,

@@ -141,7 +141,7 @@ function TimelineView({ timeline, visible }) {
     return (
         <DayTimeline
             groups={groups}
-            isToday={timeline.date === timeline.today}
+            now={timeline.date === timeline.today ? timeline.now_minute : null}
             toolbar={<DayPicker date={timeline.date} today={timeline.today} label={timeline.label} onChange={(day) => visit({ day: day === timeline.today ? undefined : day })} />}
         />
     )

@@ -37,7 +37,7 @@ final class Nav
     {
         $pages = array_map(fn (array $page): array => [
             'label' => $page['label'],
-            'url' => route($page['route']),
+            'url' => route($page['route'], AppScope::params()),
             'icon' => $page['icon'],
             'group' => $page['group'],
             'active' => self::isActive($page['route']),

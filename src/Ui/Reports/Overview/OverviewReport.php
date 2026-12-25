@@ -110,7 +110,7 @@ final readonly class OverviewReport
         return [
             'key' => 'incidents',
             'title' => 'Incidents',
-            'url' => route('ops.incidents'),
+            'url' => route('ops.incidents', AppScope::params()),
             'health' => match (true) {
                 $critical > 0 => $this->health('danger', 'Critical'),
                 $open->isNotEmpty() => $this->health('warning', 'Open'),
@@ -128,7 +128,7 @@ final readonly class OverviewReport
                 $incident->severity === Severity::Critical ? 'danger' : 'warning',
                 $incident->severity === Severity::Critical ? 'Critical' : 'Warning',
                 (string) Format::date($incident->opened_at, 'j M H:i'),
-                route('ops.incidents.show', ['token' => $incident->id]),
+                route('ops.incidents.show', ['token' => $incident->id, ...AppScope::params()]),
             ) + (Mode::isHub() ? ['app' => IncidentPresenter::app($incident)] : []))->all(),
         ];
     }

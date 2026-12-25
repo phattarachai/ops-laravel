@@ -7,7 +7,9 @@ export function visit(params) {
 }
 
 export function timelineUrl(day) {
-    return `${window.location.pathname}?view=timeline&day=${day}`
+    const app = new URLSearchParams(window.location.search).get('app')
+
+    return `${window.location.pathname}?${new URLSearchParams({ ...(app && { app }), view: 'timeline', day })}`
 }
 
 export function dayStatus() {

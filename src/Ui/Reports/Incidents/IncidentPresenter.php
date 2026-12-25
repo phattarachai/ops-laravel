@@ -10,6 +10,7 @@ use Phattarachai\OpsCore\Alerts\ProbeLevel;
 use Phattarachai\OpsCore\Alerts\RuleType;
 use Phattarachai\OpsLaravel\Enums\Mode;
 use Phattarachai\OpsLaravel\Hub\AppKey;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\Incident;
 use Phattarachai\OpsLaravel\Ui\Format;
 
@@ -20,7 +21,7 @@ final class IncidentPresenter
     {
         return [
             'id' => $incident->id,
-            'url' => route('ops.incidents.show', ['token' => $incident->id]),
+            'url' => route('ops.incidents.show', ['token' => $incident->id, ...AppScope::params()]),
             'rule_id' => $incident->rule_id,
             'rule_name' => $incident->rule?->name,
             'key' => $incident->key,

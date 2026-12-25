@@ -29,7 +29,7 @@ final class UiPage
             'ops' => [
                 'locale' => Format::locale(),
                 'nav' => Nav::items(),
-                'home_url' => route('ops.overview'),
+                'home_url' => route('ops.overview', AppScope::params()),
                 'app_name' => config('app.name'),
                 'environment' => app()->environment(),
                 ...(Mode::isHub() ? ['apps' => self::apps()] : []),

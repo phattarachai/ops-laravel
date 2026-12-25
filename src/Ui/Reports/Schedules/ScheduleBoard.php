@@ -179,7 +179,7 @@ final class ScheduleBoard
     {
         $failed = $stats['failed'] ?? 0;
         $expressions = $events->map(fn (Event $event): string => $event->getExpression())->unique()->values()->all();
-        $nextDue = $events->map(fn (Event $event): CarbonImmutable => CarbonImmutable::instance($event->nextRunDate()))->min();
+        $nextDue = $events->map(fn (Event $event): CarbonImmutable => CarbonImmutable::instance($event->nextRunDate())->setTimezone((string) config('app.timezone')))->min();
         $p95 = $stats['p95'] ?? null;
 
         return [

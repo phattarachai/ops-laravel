@@ -6,6 +6,7 @@ namespace Phattarachai\OpsLaravel\Ui\Reports\Incidents;
 
 use Carbon\CarbonImmutable;
 use Phattarachai\OpsLaravel\Alerts\DeliveryError;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\Incident;
 use Phattarachai\OpsLaravel\Models\NotificationSent;
 use Phattarachai\OpsLaravel\Models\Rule;
@@ -50,7 +51,7 @@ final readonly class IncidentDetail
             'denominator_signal' => $rule->denominator_signal,
             'min_level' => $rule->min_level->value,
             'severity' => $rule->severity->value,
-            'url' => route('ops.rules', ['rule' => $rule->id]),
+            'url' => route('ops.rules', ['rule' => $rule->id, ...AppScope::params()]),
         ];
     }
 

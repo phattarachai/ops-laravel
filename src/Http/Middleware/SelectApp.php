@@ -13,8 +13,8 @@ use Phattarachai\OpsLaravel\Ui\Nav;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The hub's app filter: `?app=shop`, `?app=self` (the hub's own telemetry) or `?app=all`, kept in the
- * session so every link keeps the choice. The area pages list routes, jobs and tasks by name, which
+ * The hub's app filter: `?app=shop`, `?app=self` (the hub's own telemetry) or `?app=all`. Every link
+ * names its app, since two browser tabs may show two; the session remembers it for a URL without one. The area pages list routes, jobs and tasks by name, which
  * only means something within one app, so they send "all apps" to the Overview.
  */
 final class SelectApp

@@ -42,7 +42,7 @@ final readonly class AppsOverview
     {
         return [
             'app' => $this->label($token),
-            'url' => route('ops.overview', ['app' => $token, ...$this->filter->params()]),
+            'url' => route('ops.overview', [...$this->filter->params(), 'app' => $token]),
             'health' => $this->health($areas, $app),
             'last_seen' => Format::date($app?->last_seen_at),
             'last_seen_iso' => $app?->last_seen_at->toIso8601String(),
@@ -78,7 +78,7 @@ final readonly class AppsOverview
     {
         return array_values($areas
             ->flatMap(fn (array $area): array => $area['attention'])
-            ->map(fn (array $row): array => [...$row, 'app' => $this->label($token), 'url' => $row['url'].(str_contains($row['url'], '?') ? '&' : '?').'app='.$token])
+            ->map(fn (array $row): array => [...$row, 'app' => $this->label($token)])
             ->all());
     }
 

@@ -30,6 +30,20 @@ final class AppScope
         return self::$app !== null && self::$app !== AppKey::OWN;
     }
 
+    /**
+     * The query that keeps a hub's link on the app it was built for, whatever another browser tab picks.
+     *
+     * @return array{app?: string}
+     */
+    public static function params(): array
+    {
+        return match (true) {
+            ! Mode::isHub() => [],
+            self::$app === null => ['app' => AppKey::ALL],
+            default => ['app' => AppKey::token(self::$app)],
+        };
+    }
+
     /** How many minutes later than the hub's own the telemetry in scope is stored. */
     public static function lagMinutes(): int
     {

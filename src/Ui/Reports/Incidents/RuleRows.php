@@ -13,6 +13,7 @@ use Phattarachai\OpsLaravel\Alerts\ChannelRegistry;
 use Phattarachai\OpsLaravel\Alerts\DefaultRules;
 use Phattarachai\OpsLaravel\Enums\Mode;
 use Phattarachai\OpsLaravel\Hub\AppKey;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\Incident;
 use Phattarachai\OpsLaravel\Models\MonitoredApp;
 use Phattarachai\OpsLaravel\Models\Rule;
@@ -59,7 +60,7 @@ final class RuleRows
             'missing_defaults' => count(array_filter($definitions, fn (array $definition): bool => ! in_array($definition['slug'], $slugs, true))),
             'store_url' => route('ops.rules.store'),
             'defaults_url' => route('ops.rules.defaults'),
-            'incidents_url' => route('ops.incidents'),
+            'incidents_url' => route('ops.incidents', AppScope::params()),
         ];
     }
 

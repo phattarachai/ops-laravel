@@ -9,6 +9,7 @@ use Phattarachai\OpsCore\Alerts\IncidentStatus;
 use Phattarachai\OpsCore\Alerts\RuleType;
 use Phattarachai\OpsCore\Alerts\Severity;
 use Phattarachai\OpsLaravel\Enums\JobRunStatus;
+use Phattarachai\OpsLaravel\Enums\ScheduleRunStatus;
 use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\Incident;
 use Phattarachai\OpsLaravel\Models\JobRun;
@@ -77,6 +78,24 @@ it('shows one app and remembers the choice for the next page', function (): void
     expect(AppScope::current())->toBeNull();
 });
 
+it('names the app in every link, so a tab keeps its app when another tab picks a different one', function (): void {
+    $token = Format::base64url('App\Jobs\Sync');
+
+    $page = $this->get(route('ops.jobs', ['app' => 'shop', 'window' => '7d']))->inertiaProps();
+    $this->get(route('ops.jobs', ['app' => 'blog']));
+
+    expect($page['jobs'][0]['url'])->toBe(route('ops.jobs.show', ['token' => $token, 'app' => 'shop', 'window' => '7d']))
+        ->and($page['ops']['home_url'])->toBe(route('ops.overview', ['app' => 'shop']))
+        ->and(collect($page['ops']['nav'])->every(fn (array $item): bool => str_ends_with((string) $item['url'], '?app=shop')))->toBeTrue();
+    $this->get($page['jobs'][0]['url'])->assertInertia(fn (AssertableInertia $shown) => $shown->where('ops.apps.selected', 'shop')->etc());
+
+    $overview = $this->get(route('ops.overview', ['app' => 'all', 'window' => '7d']))->inertiaProps();
+
+    expect($overview['attention'][0]['url'])->toBe(route('ops.jobs.show', ['token' => $token, 'app' => 'shop', 'window' => '7d']))
+        ->and($overview['apps'][1]['url'])->toBe(route('ops.overview', ['app' => 'blog', 'window' => '7d']))
+        ->and($overview['areas'][0]['url'])->toBe(route('ops.incidents', ['app' => 'all']));
+});
+
 it('reads the schedule of the app it shows, not its own', function (): void {
     ScheduleRun::query()->create(['app' => 'shop', 'task' => 'shop:backup', 'expression' => '0 * * * *', 'status' => 'success', 'started_at' => now()->startOfHour(), 'finished_at' => now()->startOfHour(), 'duration_ms' => 10]);
 
@@ -84,6 +103,19 @@ it('reads the schedule of the app it shows, not its own', function (): void {
         ->where('tasks', fn ($tasks): bool => collect($tasks)->pluck('task')->all() === ['shop:backup'])
         ->etc());
     $this->get(route('ops.schedules.show', ['token' => Format::base64url('shop:backup')]))->assertOk();
+});
+
+it("shows a remote app's next run in the hub's timezone and does not call an hour of lost telemetry missed", function (): void {
+    MonitoredApp::query()->where('app', 'shop')->update([
+        'manifest' => json_encode(['schedule' => [['task' => 'stock:import', 'expression' => '*/5 * * * *', 'timezone' => 'Asia/Bangkok', 'silenced' => false]]]),
+        'gaps' => json_encode([[now()->setTime(7, 0)->getTimestamp(), now()->setTime(7, 59, 59)->getTimestamp()]]),
+    ]);
+    ScheduleRun::query()->create(['app' => 'shop', 'task' => 'stock:import', 'expression' => '*/5 * * * *', 'status' => ScheduleRunStatus::Success, 'started_at' => now()->setTime(6, 0)]);
+
+    $page = $this->get(route('ops.schedules', ['app' => 'shop', 'view' => 'timeline']))->inertiaProps();
+
+    expect($page['tasks'][0]['next_due_at'])->toEndWith('+00:00')
+        ->and(array_keys(array_filter(array_column($page['timeline']['tasks'][0]['hours'], 'missed'))))->toBe([8, 9, 10]);
 });
 
 it('opens every page for a recorder app', function (string $route): void {

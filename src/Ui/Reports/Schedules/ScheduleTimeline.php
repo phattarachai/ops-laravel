@@ -82,7 +82,7 @@ final class ScheduleTimeline
      * @param  Collection<int, stdClass>  $hours
      * @param  Collection<int, Event>  $events
      * @param  list<array{int, int}>  $gaps
-     * @return array{task: string, runs: list<array<string, mixed>>, hours: ?list<array{runs: int, failed: int, skipped: int}>, planned: list<int>, missed: list<int>}
+     * @return array{task: string, runs: list<array<string, mixed>>, hours: ?list<array{runs: int, failed: int, skipped: int, missed: bool}>, planned: list<int>, missed: list<int>}
      */
     private static function dayRow(array $task, CarbonImmutable $date, Collection $runs, Collection $hours, Collection $events, ?CarbonImmutable $firstSeen, array $gaps): array
     {
@@ -98,7 +98,7 @@ final class ScheduleTimeline
                 'duration' => Format::duration($run->duration_ms === null ? null : $run->duration_ms / 1000),
                 'status' => $run->status->value,
             ])->values()->all(),
-            'hours' => $isFrequent ? self::hourRow($hours) : null,
+            'hours' => $isFrequent ? self::hourRow($hours, $events, $date, $firstSeen, $gaps) : null,
             'planned' => $planned,
             'missed' => self::recordedOn($firstSeen, $date) ? self::missedSlots(self::outsideGaps($planned, $date, $gaps), $runs) : [],
         ];
@@ -279,16 +279,37 @@ final class ScheduleTimeline
 
     /**
      * @param  Collection<int, stdClass>  $rows
-     * @return list<array{runs: int, failed: int, skipped: int}>
+     * @param  Collection<int, Event>  $events
+     * @param  list<array{int, int}>  $gaps
+     * @return list<array{runs: int, failed: int, skipped: int, missed: bool}>
      */
-    private static function hourRow(Collection $rows): array
+    private static function hourRow(Collection $rows, Collection $events, CarbonImmutable $date, ?CarbonImmutable $firstSeen, array $gaps): array
     {
         $byHour = $rows->keyBy(fn (object $row): int => (int) $row->hour);
+        $isJudged = ! self::routinePrunedOn($events, $date);
 
         return array_map(fn (int $hour): array => [
             'runs' => (int) ($byHour->get($hour)->runs ?? 0),
             'failed' => (int) ($byHour->get($hour)->failed ?? 0),
             'skipped' => (int) ($byHour->get($hour)->skipped ?? 0),
+            'missed' => $isJudged && ! $byHour->has($hour) && self::isHourMissed($events, $date->setTime($hour, 0), $firstSeen, $gaps),
         ], range(0, 23));
+    }
+
+    /**
+     * Whether a run was due in an hour that has none.
+     *
+     * @param  Collection<int, Event>  $events
+     * @param  list<array{int, int}>  $gaps
+     */
+    private static function isHourMissed(Collection $events, CarbonImmutable $hour, ?CarbonImmutable $firstSeen, array $gaps): bool
+    {
+        if (! $firstSeen instanceof CarbonImmutable) {
+            return false;
+        }
+
+        $ticks = ScheduledTasks::ticks($events, $hour->max($firstSeen), $hour->addHour()->min(ScheduledTasks::judgedUntil()), $gaps === [] ? 1 : 60);
+
+        return array_any($ticks, fn (int $tick): bool => ! array_any($gaps, fn (array $gap): bool => $tick >= $gap[0] && $tick <= $gap[1]));
     }
 }
