@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\TestResponse;
+use Inertia\Testing\AssertableInertia;
 use Phattarachai\OpsLaravel\Hub\SharedStore;
 use Phattarachai\OpsLaravel\Tests\TestCase;
 
@@ -45,4 +47,10 @@ function refuseJobsOn(string $queue): void
     DB::statement(DB::getDriverName() === 'sqlite'
         ? "create trigger refuse_jobs before insert on ops_job_runs when new.queue = '{$queue}' begin select raise(abort, 'refused'); end"
         : "alter table ops_job_runs add constraint refuse_jobs check (queue <> '{$queue}')");
+}
+
+/** The props of an Inertia page: inertiaProps() is missing in the oldest supported Inertia. */
+function pageProps(TestResponse $response, ?string $key = null): mixed
+{
+    return data_get(AssertableInertia::fromTestResponse($response)->toArray()['props'], $key);
 }

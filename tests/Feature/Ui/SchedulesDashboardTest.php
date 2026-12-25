@@ -199,7 +199,7 @@ it('marks an hour of a frequent task missed only once it was due, and not when i
     schedulesUiRun('2026-09-28 08:10:02', ScheduleRunStatus::Success, task: 'ProbeMinute');
     schedulesUiRun('2026-09-28 10:00:02', ScheduleRunStatus::Skipped, task: 'ProbeMinute');
 
-    $timeline = $this->get(route('ops.schedules', ['view' => 'timeline', 'day' => '2026-09-28']))->inertiaProps('timeline');
+    $timeline = pageProps($this->get(route('ops.schedules', ['view' => 'timeline', 'day' => '2026-09-28'])), 'timeline');
 
     expect($timeline['now_minute'])->toBe(12 * 60 + 30)
         ->and(array_keys(array_filter(array_column(collect($timeline['tasks'])->firstWhere('task', 'ProbeMinute')['hours'], 'missed'))))->toBe([9, 11, 12]);

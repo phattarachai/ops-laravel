@@ -46,7 +46,7 @@ final class AppHealthProbe
         return match (true) {
             $app->isSilent() => [ProbeLevel::Critical, "{$app->app} last reported at {$app->last_seen_at->format('Y-m-d H:i')}"],
             ! $app->isCurrent() => [ProbeLevel::Warning, "{$app->app} is reporting, but its telemetry is stored only up to ".($app->rolled_until?->format('Y-m-d H:i') ?? 'nothing yet')],
-            $app->dropped_at?->isAfter(now()->subMinutes(self::DROPPED_MINUTES)) === true => [ProbeLevel::Warning, "{$app->app} lost telemetry: its buffer was full, Redis was out of reach or a minute could not be stored"],
+            $app->dropped_at?->isAfter(now()->subMinutes(self::DROPPED_MINUTES)) === true => [ProbeLevel::Warning, "{$app->app} lost telemetry: its buffer was full, Redis was out of reach or emptied, or a minute could not be stored"],
             $app->isInMaintenance() => [ProbeLevel::Ok, "{$app->app} is in maintenance mode"],
             default => [ProbeLevel::Ok, "{$app->app} is reporting"],
         };

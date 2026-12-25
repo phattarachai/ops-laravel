@@ -18,8 +18,8 @@ use Throwable;
  * tries it again; the ledger keeps what did succeed from counting twice. After a few runs the hub
  * gives such a minute up, or one bad minute would hold everything after it back until it expires.
  *
- * When schedule runs may have been lost on the way (given up, dropped by the app, or older than the
- * buffer) is kept on the app, see MonitoredApp::recordGap().
+ * When schedule runs may have been lost on the way (given up, dropped by the app, older than the
+ * buffer, or in a buffer something emptied) is kept on the app, see MonitoredApp::recordGap().
  */
 final readonly class AppDrain
 {
@@ -49,6 +49,8 @@ final readonly class AppDrain
     public function drain(CarbonImmutable $now): int
     {
         $to = $now->subMinutes(self::LAG_MINUTES);
+        $this->recordEmptied($now);
+        $this->store->markDrain($now);
         $this->register();
 
         return (int) MonitoredApp::query()
@@ -67,6 +69,24 @@ final readonly class AppDrain
     {
         foreach (MonitoredApp::query()->get() as $app) {
             $app->recordGap($now->subMinute(), $now)->save();
+        }
+    }
+
+    /**
+     * A flushed Redis has lost the mark of the last drain, and one that restarted from an old snapshot
+     * has an older mark than the minutes already stored. Either way, what was not stored yet is gone.
+     */
+    private function recordEmptied(CarbonImmutable $now): void
+    {
+        $apps = MonitoredApp::query()->whereNotNull('rolled_until')->get();
+        $expected = $apps->max('rolled_until')?->addMinutes(self::LAG_MINUTES + 1);
+
+        if ($expected === null || $this->store->lastDrain()?->gte($expected) === true) {
+            return;
+        }
+
+        foreach ($apps as $app) {
+            $app->recordLoss(0)->recordGap(($app->rolled_until ?? $now)->addMinute()->min($now), $now)->save();
         }
     }
 

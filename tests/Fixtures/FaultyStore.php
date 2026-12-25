@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phattarachai\OpsLaravel\Tests\Fixtures;
 
+use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Phattarachai\OpsLaravel\Buffer\MinuteBuffer;
 use Phattarachai\OpsLaravel\Buffer\MinuteData;
@@ -75,6 +76,16 @@ final class FaultyStore implements SharedStore
     public function takeDropped(string $app): DroppedWrites
     {
         return $this->droppedWrites ?? new DroppedWrites;
+    }
+
+    public function lastDrain(): ?CarbonImmutable
+    {
+        return $this->store->lastDrain();
+    }
+
+    public function markDrain(CarbonImmutable $at): void
+    {
+        $this->store->markDrain($at);
     }
 
     public function forget(string $app): void

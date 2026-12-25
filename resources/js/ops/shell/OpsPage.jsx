@@ -23,6 +23,7 @@ export function OpsPage({ title, toolbar, children }) {
                     )
                 }
             >
+                {ops?.apps?.silent_since && <p className="mb-2 font-medium text-ops-fail">{t('Silent since :time', { time: ops.apps.silent_since })}</p>}
                 {children}
             </Layout>
         </>

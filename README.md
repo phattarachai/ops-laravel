@@ -137,21 +137,23 @@ trusted: it could write as another app.
   0.5 s of `ops.shared.timeout_seconds`, twice, because Laravel connects a second time. That process then stops trying for
   five seconds. Under php-fpm every request starts over, so while Redis hangs each request that records something waits
   that second. Lower the timeout if that is too much.
-- **When something flushes that Redis database,** the telemetry the hub had not stored yet, up to two minutes, is lost and
-  the hub can't tell: it shows less traffic, not a gap. Give the buffer a database that nothing runs `FLUSHDB` on.
+- **When something flushes that Redis database,** or Redis restarts from an old snapshot, the telemetry the hub had not
+  stored yet is lost, up to two minutes while the hub runs. The hub notices at its next run, records those minutes as a
+  gap for every app and warns through `app.health`. Give the buffer a database that nothing runs `FLUSHDB` on.
 - **High-water marks are per app.** An app whose minute fails to roll is retried from that minute on the next run, while
   the others move on. A row the database refuses is skipped and reported; a minute that fails three runs in a row is given up.
 - **Telemetry of the apps is a minute behind the hub's own.** The hub leaves an app's newest closed minute for the next run,
   because a minute already stored is not read again. Keep the clocks together (NTP): an app whose clock is more than a minute
   behind the hub's loses telemetry. So does one that takes longer than a minute to write.
 - **Lost telemetry is not a missed run.** The hub remembers when it lost an app's telemetry (it was down for longer than
-  the buffer lasts, the buffer was full, Redis was out of reach) and doesn't judge the scheduled runs of that time.
+  the buffer lasts, the buffer was full or emptied, Redis was out of reach) and doesn't judge the scheduled runs of that time.
 
 **What `ops:report` sends** every minute: the app's schedule with its timezones (how the hub knows a run was missed), its
 Horizon supervisors, release and environment, and its queue depths. It is also the heartbeat. The `app.health` probe turns
 critical when an app has not reported for `ops.hub.silent_after_minutes` (default 10), and warns when it lost telemetry or
 the hub is behind with storing it. An app in maintenance mode keeps reporting, and its skipped runs don't count as missed.
-If the hub can't read the shared Redis it alerts on that instead of calling every app silent.
+If the hub can't read the shared Redis it alerts on that instead of calling every app silent. A silent app's own pages say
+since when, with "Silent" in place of "Healthy".
 
 **Rules** are evaluated for each app separately by default, with an incident per app and the app's name in the notice. A
 rule can also be limited to one app, or count all apps together. A rule's environments are compared with the app's own.

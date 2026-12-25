@@ -66,6 +66,15 @@ it('marks a silent app', function (): void {
     $this->get(route('ops.overview'))->assertInertia(fn (AssertableInertia $page) => $page->where('apps.1.health', ['tone' => 'danger', 'label' => 'Silent'])->etc());
 });
 
+it("says on a silent app's own pages since when it is silent", function (): void {
+    MonitoredApp::query()->where('app', 'blog')->update(['last_seen_at' => now()->subHour()]);
+    $silentSince = fn (string $app): ?string => pageProps($this->get(route('ops.schedules', ['app' => $app])), 'ops.apps.silent_since');
+
+    expect($silentSince('blog'))->toBe('8 Oct 09:15')
+        ->and($silentSince('shop'))->toBeNull()
+        ->and($silentSince('self'))->toBeNull();
+});
+
 it('shows one app and remembers the choice for the next page', function (): void {
     $token = Format::base64url('App\Jobs\Sync');
 
@@ -81,7 +90,7 @@ it('shows one app and remembers the choice for the next page', function (): void
 it('names the app in every link, so a tab keeps its app when another tab picks a different one', function (): void {
     $token = Format::base64url('App\Jobs\Sync');
 
-    $page = $this->get(route('ops.jobs', ['app' => 'shop', 'window' => '7d']))->inertiaProps();
+    $page = pageProps($this->get(route('ops.jobs', ['app' => 'shop', 'window' => '7d'])));
     $this->get(route('ops.jobs', ['app' => 'blog']));
 
     expect($page['jobs'][0]['url'])->toBe(route('ops.jobs.show', ['token' => $token, 'app' => 'shop', 'window' => '7d']))
@@ -89,7 +98,7 @@ it('names the app in every link, so a tab keeps its app when another tab picks a
         ->and(collect($page['ops']['nav'])->every(fn (array $item): bool => str_ends_with((string) $item['url'], '?app=shop')))->toBeTrue();
     $this->get($page['jobs'][0]['url'])->assertInertia(fn (AssertableInertia $shown) => $shown->where('ops.apps.selected', 'shop')->etc());
 
-    $overview = $this->get(route('ops.overview', ['app' => 'all', 'window' => '7d']))->inertiaProps();
+    $overview = pageProps($this->get(route('ops.overview', ['app' => 'all', 'window' => '7d'])));
 
     expect($overview['attention'][0]['url'])->toBe(route('ops.jobs.show', ['token' => $token, 'app' => 'shop', 'window' => '7d']))
         ->and($overview['apps'][1]['url'])->toBe(route('ops.overview', ['app' => 'blog', 'window' => '7d']))
@@ -112,7 +121,7 @@ it("shows a remote app's next run in the hub's timezone and does not call an hou
     ]);
     ScheduleRun::query()->create(['app' => 'shop', 'task' => 'stock:import', 'expression' => '*/5 * * * *', 'status' => ScheduleRunStatus::Success, 'started_at' => now()->setTime(6, 0)]);
 
-    $page = $this->get(route('ops.schedules', ['app' => 'shop', 'view' => 'timeline']))->inertiaProps();
+    $page = pageProps($this->get(route('ops.schedules', ['app' => 'shop', 'view' => 'timeline'])));
 
     expect($page['tasks'][0]['next_due_at'])->toEndWith('+00:00')
         ->and(array_keys(array_filter(array_column($page['timeline']['tasks'][0]['hours'], 'missed'))))->toBe([8, 9, 10]);

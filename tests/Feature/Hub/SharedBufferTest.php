@@ -210,3 +210,13 @@ it('lets the count of dropped writes and the register of apps expire', function 
     expect($ttl('{shop}:dropped'))->toBeGreaterThan(0)
         ->and($ttl('apps'))->toBeGreaterThan(0);
 });
+
+it('remembers the last drain until something empties the database', function (): void {
+    $store = new RedisSharedStore;
+
+    expect($store->lastDrain())->toBeNull();
+
+    $store->markDrain($this->minute);
+
+    expect($store->lastDrain()?->getTimestamp())->toBe($this->minute->getTimestamp());
+});

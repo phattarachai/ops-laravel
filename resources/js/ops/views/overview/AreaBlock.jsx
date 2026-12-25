@@ -4,7 +4,7 @@ import { ChevronRight } from 'lucide-react'
 import { OUTCOME_SEGMENTS, SparkBars } from '../../charts/SparkBars'
 import { t } from '../../i18n'
 import { cn } from '../../lib/cn'
-import { Badge } from '../../ui'
+import { HealthBadge } from '../../ui'
 
 function chartSegments() {
     return {
@@ -60,7 +60,7 @@ export function AreaBlock({ area }) {
         <Frame href={area.url}>
             <div className="flex min-h-8 items-center gap-1.5 border-b border-zinc-100 px-2.5 py-1">
                 <h2 className="min-w-0 flex-1 truncate text-xs font-semibold text-zinc-800 group-hover:text-ops-accent-600">{t(area.title)}</h2>
-                <Badge tone={area.health.tone}>{t(area.health.label)}</Badge>
+                <HealthBadge tone={area.health.tone} label={area.health.label} />
                 {area.url && <ChevronRight className="size-3.5 shrink-0 text-zinc-400" />}
             </div>
             <dl className="px-2.5 py-1">
