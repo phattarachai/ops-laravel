@@ -11,6 +11,7 @@ use Override;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
+ * @property string $app
  * @property CarbonImmutable $bucket
  * @property string $key
  * @property int $hits
@@ -18,6 +19,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class CacheRollup extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     protected $table = 'ops_cache_rollups';

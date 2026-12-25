@@ -26,6 +26,8 @@ export default {
     now: 'ตอนนี้',
     'in :amount': 'อีก :amount',
     ':amount ago': ':amountที่แล้ว',
+    App: 'แอป',
+    'All apps': 'ทุกแอป',
     Overview: 'ภาพรวม',
     Incoming: 'Incoming',
     Outgoing: 'Outgoing',

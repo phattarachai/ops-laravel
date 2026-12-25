@@ -6,6 +6,7 @@ namespace Phattarachai\OpsLaravel\Ui\Reports\Schedules;
 
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Event;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Phattarachai\OpsCore\Schedule\MissedTicks;
@@ -14,9 +15,9 @@ use Phattarachai\OpsLaravel\Models\Deploy;
 use Phattarachai\OpsLaravel\Models\ScheduleRun;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
-use Phattarachai\OpsLaravel\Ui\Reports\Jobs\JobIdentity;
 use Phattarachai\OpsLaravel\Ui\Reports\Jobs\RunSql;
 use Phattarachai\OpsLaravel\Ui\TimeRange;
+use stdClass;
 
 /**
  * One row per scheduled task: the live schedule merged with `ops_schedule_runs` for runs /
@@ -24,7 +25,8 @@ use Phattarachai\OpsLaravel\Ui\TimeRange;
  * 24 h (a tick with no run or skip starting within five minutes). Each cron expression's ticks
  * count only after the first recorded row with that expression, so a changed schedule never
  * judges the old one; the tick at that opening minute is left out. Ticks within the grace period
- * of an `ops_deploys` row are excused: cron can fire mid-cutover with nothing to record it.
+ * of an `ops_deploys` row are excused: cron can fire mid-cutover with nothing to record it. So are
+ * ticks whose telemetry a hub lost, see ScheduledTasks::gaps().
  */
 final class ScheduleBoard
 {
@@ -51,7 +53,7 @@ final class ScheduleBoard
      * @param  Collection<int, Event>  $events
      * @param  list<int>  $seen  sorted run / skip start timestamps
      * @param  array<string, CarbonImmutable>  $recordingSince  the task's first recorded row per expression
-     * @param  list<array{int, int}>  $excused  deploy windows, see deployWindows()
+     * @param  list<array{int, int}>  $excused  deploy windows and telemetry gaps, see deployWindows()
      */
     public static function missed(Collection $events, array $seen, array $recordingSince, array $excused = [], ?CarbonImmutable $now = null): ?int
     {
@@ -62,7 +64,7 @@ final class ScheduleBoard
         }
 
         $now ??= CarbonImmutable::now();
-        $to = $now->subMinutes(ScheduledTasks::GRACE_MINUTES);
+        $to = ScheduledTasks::judgedUntil($now);
         $ticks = $tracked
             ->groupBy(fn (Event $event): string => $event->getExpression())
             ->flatMap(fn (Collection $group, string $expression): array => ScheduledTasks::ticks($group, self::countFrom($recordingSince[$expression], $now), $to))
@@ -88,22 +90,6 @@ final class ScheduleBoard
     }
 
     /**
-     * @return Collection<array-key, array<string, CarbonImmutable>>
-     */
-    public static function firstSeenByExpression(): Collection
-    {
-        return ScheduleRun::query()
-            ->toBase()
-            ->selectRaw('task, expression, min(started_at) as first_at')
-            ->groupBy('task', 'expression')
-            ->get()
-            ->groupBy('task')
-            ->map(fn (Collection $rows): array => $rows
-                ->mapWithKeys(fn (object $row): array => [(string) $row->expression => CarbonImmutable::parse((string) $row->first_at)])
-                ->all());
-    }
-
-    /**
      * Each deploy of the last 24 h as an excused [from, to] window, padded by the grace period on
      * both sides: `deployed_at` is when Ops noticed the release (the first `ops:rollup` on it, or
      * `ops:deploy`), so the cutover tick falls just before it.
@@ -124,6 +110,38 @@ final class ScheduleBoard
             ->all();
     }
 
+    /**
+     * When each task's current cron expressions were first recorded, exact inside the missed
+     * window. Before it only "is there an older row" matters, since missed() counts 24 h at most:
+     * the newest older row answers that from an index, where min(started_at) reads the whole table.
+     *
+     * @param  Collection<string, Collection<int, Event>>  $events
+     * @param  Collection<array-key, Collection<int, stdClass>>  $recent  see recentRuns()
+     * @return array<string, array<string, CarbonImmutable>>
+     */
+    private static function recordingSince(Collection $events, Collection $recent): array
+    {
+        $older = self::unionAll($events->flatMap(fn (Collection $group, string $task): array => $group
+            ->map(fn (Event $event): string => $event->getExpression())
+            ->unique()
+            ->map(fn (string $expression): Builder => ScheduleRun::query()
+                ->select(['task', 'expression', 'started_at'])
+                ->where('task', $task)
+                ->where('expression', $expression)
+                ->where('started_at', '<', self::missedWindowStart())
+                ->latest('started_at')
+                ->limit(1))
+            ->all()));
+
+        $since = [];
+
+        foreach ([...$older, ...$recent->flatten(1)] as $run) {
+            $since[$run->task][$run->expression] ??= CarbonImmutable::parse((string) $run->started_at);
+        }
+
+        return $since;
+    }
+
     private static function countFrom(CarbonImmutable $recordingSince, CarbonImmutable $now): CarbonImmutable
     {
         return $recordingSince->max($now->subDay())->startOfMinute()->addMinute();
@@ -132,19 +150,20 @@ final class ScheduleBoard
     /** @return list<array<string, mixed>> */
     private static function freshTasks(TimeRange $range): array
     {
+        $scheduled = ScheduledTasks::events();
         $stats = self::stats($range);
-        $last = self::lastRuns();
-        $firstSeen = self::firstSeenByExpression();
-        $seen = self::seenSinceYesterday();
-        $deploys = self::deployWindows();
+        $last = self::lastRuns($scheduled);
+        $recent = self::recentRuns();
+        $recordingSince = self::recordingSince($scheduled, $recent);
+        $excused = [...self::deployWindows(), ...ScheduledTasks::gaps()];
 
-        return ScheduledTasks::events()
+        return $scheduled
             ->map(fn (Collection $events, string $task): array => self::row(
                 $task,
                 $events,
                 $stats->get($task),
                 $last->get($task),
-                self::missed($events, $seen->get($task, []), $firstSeen->get($task, []), $deploys),
+                self::missed($events, self::startTimes($recent->get($task)), $recordingSince[$task] ?? [], $excused),
             ))
             ->sortBy(fn (array $row): array => [array_search($row['health'], self::HEALTH_ORDER, true), $row['name']])
             ->values()
@@ -160,7 +179,7 @@ final class ScheduleBoard
     {
         $failed = $stats['failed'] ?? 0;
         $expressions = $events->map(fn (Event $event): string => $event->getExpression())->unique()->values()->all();
-        $nextDue = $events->map(fn (Event $event): CarbonImmutable => CarbonImmutable::instance($event->nextRunDate()))->min();
+        $nextDue = $events->map(fn (Event $event): CarbonImmutable => CarbonImmutable::instance($event->nextRunDate())->setTimezone((string) config('app.timezone')))->min();
         $p95 = $stats['p95'] ?? null;
 
         return [
@@ -170,7 +189,7 @@ final class ScheduleBoard
             'token' => Format::base64url($task),
             'expressions' => $expressions,
             'cadence' => CronCadence::describe($expressions),
-            'silenced' => JobIdentity::isSilenced($task),
+            'silenced' => ScheduledTasks::isSilenced($task),
             'next_due' => Format::date($nextDue),
             'next_due_at' => $nextDue?->toIso8601String(),
             'runs' => $stats['runs'] ?? 0,
@@ -253,26 +272,62 @@ final class ScheduleBoard
     }
 
     /**
+     * The latest non-skipped run of each scheduled task: one index lookup per task, where
+     * max(id) grouped by task reads the whole table.
+     *
+     * @param  Collection<string, Collection<int, Event>>  $events
      * @return Collection<string, ScheduleRun>
      */
-    private static function lastRuns(): Collection
+    private static function lastRuns(Collection $events): Collection
     {
-        return ScheduleRun::query()
-            ->whereIn('id', ScheduleRun::query()->selectRaw('max(id)')->where('status', '<>', ScheduleRunStatus::Skipped->value)->groupBy('task'))
-            ->get()
-            ->keyBy('task');
+        return self::unionAll($events->keys()->map(fn (string $task): Builder => ScheduleRun::query()
+            ->where('task', $task)
+            ->where('status', '<>', ScheduleRunStatus::Skipped->value)
+            ->latest('started_at')
+            ->latest('id')
+            ->limit(1)))->keyBy('task');
     }
 
     /**
-     * @return Collection<array-key, list<int>>
+     * @param  Collection<array-key, Builder<ScheduleRun>>  $queries
+     * @return Collection<int, ScheduleRun>
      */
-    private static function seenSinceYesterday(): Collection
+    private static function unionAll(Collection $queries): Collection
+    {
+        $first = $queries->shift();
+
+        return $first instanceof Builder
+            ? $queries->reduce(fn (Builder $union, Builder $query): Builder => $union->unionAll($query), $first)->get()
+            : collect();
+    }
+
+    /**
+     * Every run and skip in the missed window, oldest first. Plain rows: an every-minute task alone
+     * brings 1,445 of them, each minute.
+     *
+     * @return Collection<array-key, Collection<int, stdClass>>
+     */
+    private static function recentRuns(): Collection
     {
         return ScheduleRun::query()
-            ->where('started_at', '>=', CarbonImmutable::now()->subDay()->subMinutes(ScheduledTasks::GRACE_MINUTES))
+            ->where('started_at', '>=', self::missedWindowStart())
             ->oldest('started_at')
-            ->get(['task', 'started_at'])
-            ->groupBy('task')
-            ->map(fn (Collection $runs): array => array_values($runs->map(fn (ScheduleRun $run): int => $run->started_at->getTimestamp())->all()));
+            ->toBase()
+            ->get(['task', 'expression', 'started_at'])
+            ->groupBy('task');
+    }
+
+    /**
+     * @param  Collection<int, stdClass>|null  $runs
+     * @return list<int>
+     */
+    private static function startTimes(?Collection $runs): array
+    {
+        return array_values(($runs ?? collect())->map(fn (object $run): int => (int) strtotime((string) $run->started_at))->all());
+    }
+
+    private static function missedWindowStart(): CarbonImmutable
+    {
+        return CarbonImmutable::now()->subDay()->subMinutes(ScheduledTasks::GRACE_MINUTES);
     }
 }

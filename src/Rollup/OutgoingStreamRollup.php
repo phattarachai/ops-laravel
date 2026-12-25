@@ -24,6 +24,7 @@ class OutgoingStreamRollup extends StreamRollup
         $groups = [];
 
         OutgoingRollup::query()
+            ->where('app', $this->app)
             ->where('grain', 'minute')
             ->where('bucket', '>=', $fromHour)
             ->where('bucket', '<', $toHour->addHour())
@@ -41,7 +42,7 @@ class OutgoingStreamRollup extends StreamRollup
         $rows = array_map(fn (array $group): array => $this->row('hour', $group), array_values($groups));
 
         foreach (array_chunk($rows, 500) as $chunk) {
-            OutgoingRollup::query()->upsert($chunk, ['grain', 'bucket', ...self::DIMENSIONS], ['calls', 'timed', 'sum_ms', 'max_ms', 'p50_ms', 'p95_ms', 'histogram', 'updated_at']);
+            OutgoingRollup::query()->upsert($chunk, ['grain', 'bucket', ...self::DIMENSIONS, 'app'], ['calls', 'timed', 'sum_ms', 'max_ms', 'p50_ms', 'p95_ms', 'histogram', 'updated_at']);
         }
 
         return count($rows);
@@ -84,6 +85,7 @@ class OutgoingStreamRollup extends StreamRollup
         return [
             ...$group,
             ...HistogramRows::percentiles($bucket),
+            'app' => $this->app,
             'grain' => $grain,
             'histogram' => json_encode($group['histogram']),
             'created_at' => now(),

@@ -7,7 +7,9 @@ export function visit(params) {
 }
 
 export function timelineUrl(day) {
-    return `${window.location.pathname}?view=timeline&day=${day}`
+    const app = new URLSearchParams(window.location.search).get('app')
+
+    return `${window.location.pathname}?${new URLSearchParams({ ...(app && { app }), view: 'timeline', day })}`
 }
 
 export function dayStatus() {
@@ -24,10 +26,6 @@ export function statusFilters() {
         { value: 'problem', label: t('Has failures'), match: (job) => job.failed > 0 },
         { value: 'ok', label: t('No failures'), match: (job) => job.failed === 0 },
     ]
-}
-
-export function healthLabel(job) {
-    return t(job.health_label)
 }
 
 const HEALTH_RANK = { incident: 0, degraded: 1, ok: 2 }

@@ -9,9 +9,9 @@ import { number } from '../lib/format'
 import { relative } from '../lib/time'
 import { usePersistentState } from '../lib/usePersistentState'
 import { OpsPage } from '../shell/OpsPage'
-import { Badge } from '../ui/Badge'
 import { DataTable } from '../ui/DataTable'
 import { Dropdown, DropdownOption, DropdownSection } from '../ui/Dropdown'
+import { HealthBadge } from '../ui/HealthBadge'
 import { Pills } from '../ui/Pills'
 import { SearchInput } from '../ui/SearchInput'
 import { timelineUrl, visit } from './jobs/shared'
@@ -55,7 +55,7 @@ function listColumns({ dates, showClass }) {
             ),
         },
         { key: 'cadence', label: t('Cadence'), render: (task) => <span title={task.expressions.join(' · ')}>{cadenceLabel(task.cadence)}</span> },
-        { key: 'health', label: t('Status'), render: (task) => <Badge tone={task.health_color}>{t(task.health_label)}</Badge> },
+        { key: 'health', label: t('Status'), render: (task) => <HealthBadge tone={task.health_color} label={task.health_label} /> },
         { key: 'history', label: t(':count days', { count: dates.length }), render: (task) => <HistoryStrip history={task.history} dates={dates} /> },
         { key: 'runs', label: 'Runs', align: 'right', sortable: true, sortDir: 'desc', render: (task) => number(task.runs) },
         {
@@ -141,7 +141,7 @@ function TimelineView({ timeline, visible }) {
     return (
         <DayTimeline
             groups={groups}
-            isToday={timeline.date === timeline.today}
+            now={timeline.date === timeline.today ? timeline.now_minute : null}
             toolbar={<DayPicker date={timeline.date} today={timeline.today} label={timeline.label} onChange={(day) => visit({ day: day === timeline.today ? undefined : day })} />}
         />
     )

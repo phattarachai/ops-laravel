@@ -5,15 +5,18 @@ declare(strict_types=1);
 namespace Phattarachai\OpsLaravel\Models;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Override;
 use Phattarachai\OpsCore\Alerts\Incident as CoreIncident;
 use Phattarachai\OpsCore\Alerts\IncidentStatus;
 use Phattarachai\OpsCore\Alerts\Severity;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 
 /**
  * @property int $id
  * @property int $rule_id
+ * @property string $app AppKey::ALL when the rule counted every app together
  * @property string $key
  * @property IncidentStatus $status
  * @property Severity $severity
@@ -30,6 +33,17 @@ use Phattarachai\OpsCore\Alerts\Severity;
 final class Incident extends OpsModel
 {
     protected $table = 'ops_incidents';
+
+    /**
+     * Incidents of the app the dashboard shows. Not a global scope: one app's page must still open
+     * another app's incident from a link in a notice.
+     *
+     * @return Builder<self>
+     */
+    public static function inScope(): Builder
+    {
+        return self::query()->when(AppScope::current() !== null, fn (Builder $query) => $query->where('app', AppScope::current()));
+    }
 
     /** @return array<string, mixed> */
     public static function attributesFrom(CoreIncident $incident): array

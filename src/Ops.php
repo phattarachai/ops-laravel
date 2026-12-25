@@ -12,7 +12,10 @@ use Illuminate\Support\Facades\Gate;
 use Phattarachai\OpsCore\Alerts\Contracts\IncidentChannel;
 use Phattarachai\OpsCore\Alerts\ProbeLevel;
 use Phattarachai\OpsLaravel\Alerts\ChannelRegistry;
-use Phattarachai\OpsLaravel\Models\ProbeState;
+use Phattarachai\OpsLaravel\Enums\Mode;
+use Phattarachai\OpsLaravel\Hub\AppKey;
+use Phattarachai\OpsLaravel\Hub\AppScope;
+use Phattarachai\OpsLaravel\Hub\ProbeWriter;
 use Phattarachai\OpsLaravel\Recorders\SignalRecorder;
 use Phattarachai\OpsLaravel\Ui\TimeRange;
 
@@ -107,12 +110,14 @@ final class Ops
     }
 
     /**
+     * A hub knows only its own users: another app's ids would name the wrong people.
+     *
      * @param  list<string>  $ids
      * @return array<string, array{name: string, detail?: string|null, url?: string|null}>
      */
     public static function resolveUsers(array $ids): array
     {
-        if ($ids === []) {
+        if ($ids === [] || AppScope::isRemote()) {
             return [];
         }
 
@@ -170,10 +175,7 @@ final class Ops
 
     public static function probe(string $signal, string $key, ProbeLevel $level, ?float $value = null, ?string $message = null): void
     {
-        rescue(fn () => ProbeState::query()->updateOrCreate(
-            ['signal' => $signal, 'key' => $key],
-            ['level' => $level, 'value' => $value, 'message' => $message === null ? null : mb_substr($message, 0, 500), 'observed_at' => now()],
-        ), report: false);
+        rescue(fn () => app(ProbeWriter::class)->write($signal, $key, $level, $value, $message), report: false);
     }
 
     /** @param  Closure(): IncidentChannel  $factory */
@@ -206,7 +208,9 @@ final class Ops
 
     public static function recording(): bool
     {
-        return ! self::$paused && (bool) config('ops.enabled', true);
+        return ! self::$paused
+            && (bool) config('ops.enabled', true)
+            && (! Mode::isRecorder() || AppKey::isValid(AppKey::configured()));
     }
 
     /**

@@ -144,6 +144,19 @@ export function RuleDialog({ rule, options, onClose }) {
                 </datalist>
 
                 <Field form={form} name="name" label={t('Name')} required />
+                {options.apps.length > 0 && (
+                    <FormField label={t('App')} error={form.errors.app}>
+                        <Select value={form.data.app} onChange={(event) => form.setData('app', event.target.value)}>
+                            <option value="">{t('Each app separately')}</option>
+                            <option value="all">{t('All apps added together')}</option>
+                            {options.apps.map((app) => (
+                                <option key={app.value} value={app.value}>
+                                    {app.label}
+                                </option>
+                            ))}
+                        </Select>
+                    </FormField>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                     <FormField label={t('Type')} error={form.errors.type}>
                         <Select value={form.data.type} onChange={(event) => form.setData('type', event.target.value)}>

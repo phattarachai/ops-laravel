@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Phattarachai\OpsLaravel\Ui;
 
+use Closure;
 use Illuminate\Support\Facades\Cache;
+use Phattarachai\OpsLaravel\Hub\AppKey;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 
 /**
  * Every report reads through here: stale-while-revalidate (fresh 60 s, stale to 300 s),
@@ -29,7 +32,7 @@ final class OpsCache
      */
     public static function remember(string $key, callable $callback): mixed
     {
-        return Cache::flexible(self::key($key), [self::FRESH_SECONDS, self::STALE_SECONDS], $callback, self::lock());
+        return Cache::flexible(self::key($key), [self::FRESH_SECONDS, self::STALE_SECONDS], self::inScope($callback), self::lock());
     }
 
     /**
@@ -40,7 +43,7 @@ final class OpsCache
      */
     public static function rememberClosedDays(string $key, callable $callback): mixed
     {
-        return Cache::flexible("ops:ui:closed:{$key}:".today()->toDateString(), [3600, 7200], $callback, self::lock());
+        return Cache::flexible('ops:ui:closed:'.self::scope()."{$key}:".today()->toDateString(), [3600, 7200], self::inScope($callback), self::lock());
     }
 
     public static function version(): int
@@ -53,6 +56,29 @@ final class OpsCache
         Cache::forever(self::VERSION_KEY, self::version() + 1);
     }
 
+    /** Empty without a hub's app filter, so a standalone app keeps its keys. */
+    private static function scope(): string
+    {
+        $app = AppScope::current();
+
+        return $app === null ? '' : 'app:'.AppKey::token($app).':';
+    }
+
+    /**
+     * A stale value is refreshed after the response, when the request's app filter is gone.
+     *
+     * @template TValue
+     *
+     * @param  callable(): TValue  $callback
+     * @return Closure(): TValue
+     */
+    private static function inScope(callable $callback): Closure
+    {
+        $app = AppScope::current();
+
+        return fn (): mixed => AppScope::run($app, $callback(...));
+    }
+
     /** @return array{seconds: int} */
     private static function lock(): array
     {
@@ -61,6 +87,6 @@ final class OpsCache
 
     private static function key(string $key): string
     {
-        return 'ops:ui:v'.self::version().":{$key}";
+        return 'ops:ui:v'.self::version().':'.self::scope().$key;
     }
 }

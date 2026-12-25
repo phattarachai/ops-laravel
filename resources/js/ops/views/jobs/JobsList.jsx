@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronRight } from 'lucide-react'
 
-import { Badge } from '../../ui/Badge'
 import { DataTable } from '../../ui/DataTable'
+import { HealthBadge } from '../../ui/HealthBadge'
 import { SparkBars } from '../../charts/SparkBars'
 import { Sparkline } from '../../charts/Sparkline'
 import { t } from '../../i18n'
@@ -10,7 +10,7 @@ import { number } from '../../lib/format'
 import { relative } from '../../lib/time'
 import { usePersistentState } from '../../lib/usePersistentState'
 import { JobStrip } from './JobStrip'
-import { groupJobs, healthLabel, healthRank } from './shared'
+import { groupJobs, healthRank } from './shared'
 
 const bySeverity = (a, b) => healthRank(a) - healthRank(b) || b.failed - a.failed || b.runs - a.runs
 
@@ -54,7 +54,7 @@ function columns({ dates, showClass }) {
             label: <span title={t('Failing = failure rate ≥ 20% · Degrading = has failures')}>{t('Status')}</span>,
             sortable: true,
             sortValue: healthRank,
-            render: (job) => <Badge tone={job.health_color}>{healthLabel(job)}</Badge>,
+            render: (job) => <HealthBadge tone={job.health_color} label={job.health_label} />,
         },
         { key: 'history', label: t(':count days', { count: dates.length }), render: (job) => <JobStrip history={job.history} dates={dates} /> },
         { key: 'runs', label: 'Runs', align: 'right', sortable: true, sortDir: 'desc', render: (job) => number(job.runs) },

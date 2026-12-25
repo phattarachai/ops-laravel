@@ -18,7 +18,8 @@ use stdClass;
 /**
  * The 14-day task × day matrix and one day's Gantt: planned ticks, actual runs and missed ticks
  * for the non-frequent tasks, per-hour counts for the frequent ones. A day or tick reads as missed
- * only once its grace has passed and only from the task's first recorded day.
+ * only once its grace has passed, only from the task's first recorded day, and not where a hub lost
+ * the telemetry that would show the run.
  */
 final class ScheduleTimeline
 {
@@ -35,11 +36,12 @@ final class ScheduleTimeline
                 ->groupBy('task')
                 ->map(fn (Collection $taskDays): Collection => $taskDays->keyBy('date'));
             $firstSeen = ScheduleBoard::firstSeen();
+            $gaps = ScheduledTasks::gaps();
             $dates = array_column(Days::history($days), 'date');
 
             return ScheduledTasks::events()
                 ->map(fn (Collection $events, string $task): array => array_map(
-                    fn (string $date): array => self::cell($rows->get($task)?->get($date), $events, CarbonImmutable::parse($date), $firstSeen->get($task)),
+                    fn (string $date): array => self::cell($rows->get($task)?->get($date), $events, CarbonImmutable::parse($date), $firstSeen->get($task), $gaps),
                     $dates,
                 ))
                 ->all();
@@ -58,6 +60,7 @@ final class ScheduleTimeline
             $hours = self::hoursOn($date, $frequent);
             $events = ScheduledTasks::events();
             $firstSeen = ScheduleBoard::firstSeen();
+            $gaps = ScheduledTasks::gaps();
 
             return collect($tasks)->mapWithKeys(fn (array $task): array => [$task['task'] => self::dayRow(
                 $task,
@@ -66,6 +69,7 @@ final class ScheduleTimeline
                 $hours->get($task['task'], collect()),
                 $events->get($task['task'], collect()),
                 $firstSeen->get($task['task']),
+                $gaps,
             )])->all();
         });
 
@@ -77,9 +81,10 @@ final class ScheduleTimeline
      * @param  Collection<int, ScheduleRun>  $runs
      * @param  Collection<int, stdClass>  $hours
      * @param  Collection<int, Event>  $events
-     * @return array{task: string, runs: list<array<string, mixed>>, hours: ?list<array{runs: int, failed: int, skipped: int}>, planned: list<int>, missed: list<int>}
+     * @param  list<array{int, int}>  $gaps
+     * @return array{task: string, runs: list<array<string, mixed>>, hours: ?list<array{runs: int, failed: int, skipped: int, missed: bool}>, planned: list<int>, missed: list<int>}
      */
-    private static function dayRow(array $task, CarbonImmutable $date, Collection $runs, Collection $hours, Collection $events, ?CarbonImmutable $firstSeen): array
+    private static function dayRow(array $task, CarbonImmutable $date, Collection $runs, Collection $hours, Collection $events, ?CarbonImmutable $firstSeen, array $gaps): array
     {
         $isFrequent = $task['cadence']['kind'] === 'frequent';
         $planned = $isFrequent ? [] : self::plannedOn($events, $date);
@@ -93,9 +98,9 @@ final class ScheduleTimeline
                 'duration' => Format::duration($run->duration_ms === null ? null : $run->duration_ms / 1000),
                 'status' => $run->status->value,
             ])->values()->all(),
-            'hours' => $isFrequent ? self::hourRow($hours) : null,
+            'hours' => $isFrequent ? self::hourRow($hours, $events, $date, $firstSeen, $gaps) : null,
             'planned' => $planned,
-            'missed' => self::recordedOn($firstSeen, $date) ? self::missedSlots($planned, $runs) : [],
+            'missed' => self::recordedOn($firstSeen, $date) ? self::missedSlots(self::outsideGaps($planned, $date, $gaps), $runs) : [],
         ];
     }
 
@@ -140,9 +145,10 @@ final class ScheduleTimeline
     /**
      * @param  array{runs: int, failed: int, skipped: int, max: ?float}|null  $row
      * @param  Collection<int, Event>  $events
+     * @param  list<array{int, int}>  $gaps
      * @return array{date: string, runs: int, failed: int, skipped: int, max: ?float, status: string}
      */
-    private static function cell(?array $row, Collection $events, CarbonImmutable $date, ?CarbonImmutable $firstSeen): array
+    private static function cell(?array $row, Collection $events, CarbonImmutable $date, ?CarbonImmutable $firstSeen, array $gaps): array
     {
         $runs = $row['runs'] ?? 0;
         $failed = $row['failed'] ?? 0;
@@ -158,7 +164,7 @@ final class ScheduleTimeline
                 $failed > 0 => 'failed',
                 $runs > 0 => 'ok',
                 $skipped > 0 => 'skipped',
-                self::recordedOn($firstSeen, $date) && self::plannedOn($events, $date, limit: 1) !== [] => 'missed',
+                self::recordedOn($firstSeen, $date) && ! self::routinePrunedOn($events, $date) && self::outsideGaps(self::plannedOn($events, $date, limit: $gaps === [] ? 1 : 1440), $date, $gaps) !== [] => 'missed',
                 default => 'idle',
             },
         ];
@@ -172,7 +178,7 @@ final class ScheduleTimeline
      */
     private static function plannedOn(Collection $events, CarbonImmutable $date, int $limit = 48): array
     {
-        $end = $date->endOfDay()->min(CarbonImmutable::now()->subMinutes(ScheduledTasks::GRACE_MINUTES));
+        $end = $date->endOfDay()->min(ScheduledTasks::judgedUntil());
 
         if ($end->lessThan($date->startOfDay())) {
             return [];
@@ -187,9 +193,34 @@ final class ScheduleTimeline
         return array_values(array_unique($minutes));
     }
 
+    /**
+     * @param  list<int>  $planned  minutes of the day
+     * @param  list<array{int, int}>  $gaps
+     * @return list<int>
+     */
+    private static function outsideGaps(array $planned, CarbonImmutable $date, array $gaps): array
+    {
+        return array_values(array_filter($planned, function (int $minute) use ($date, $gaps): bool {
+            $tick = $date->setTime(intdiv($minute, 60), $minute % 60)->getTimestamp();
+
+            return ! array_any($gaps, fn (array $gap): bool => $tick >= $gap[0] && $tick <= $gap[1]);
+        }));
+    }
+
     private static function recordedOn(?CarbonImmutable $firstSeen, CarbonImmutable $date): bool
     {
         return $firstSeen instanceof CarbonImmutable && $date->greaterThanOrEqualTo($firstSeen->startOfDay());
+    }
+
+    /**
+     * The whole day is past the every-minute retention, so having no rows says nothing about it.
+     *
+     * @param  Collection<int, Event>  $events
+     */
+    private static function routinePrunedOn(Collection $events, CarbonImmutable $date): bool
+    {
+        return ScheduleRun::routineCutoff()?->greaterThanOrEqualTo($date->startOfDay()->addDay()) === true
+            && $events->contains(fn (Event $event): bool => $event->getExpression() === ScheduleRun::EVERY_MINUTE);
     }
 
     /**
@@ -248,16 +279,37 @@ final class ScheduleTimeline
 
     /**
      * @param  Collection<int, stdClass>  $rows
-     * @return list<array{runs: int, failed: int, skipped: int}>
+     * @param  Collection<int, Event>  $events
+     * @param  list<array{int, int}>  $gaps
+     * @return list<array{runs: int, failed: int, skipped: int, missed: bool}>
      */
-    private static function hourRow(Collection $rows): array
+    private static function hourRow(Collection $rows, Collection $events, CarbonImmutable $date, ?CarbonImmutable $firstSeen, array $gaps): array
     {
         $byHour = $rows->keyBy(fn (object $row): int => (int) $row->hour);
+        $isJudged = ! self::routinePrunedOn($events, $date);
 
         return array_map(fn (int $hour): array => [
             'runs' => (int) ($byHour->get($hour)->runs ?? 0),
             'failed' => (int) ($byHour->get($hour)->failed ?? 0),
             'skipped' => (int) ($byHour->get($hour)->skipped ?? 0),
+            'missed' => $isJudged && ! $byHour->has($hour) && self::isHourMissed($events, $date->setTime($hour, 0), $firstSeen, $gaps),
         ], range(0, 23));
+    }
+
+    /**
+     * Whether a run was due in an hour that has none.
+     *
+     * @param  Collection<int, Event>  $events
+     * @param  list<array{int, int}>  $gaps
+     */
+    private static function isHourMissed(Collection $events, CarbonImmutable $hour, ?CarbonImmutable $firstSeen, array $gaps): bool
+    {
+        if (! $firstSeen instanceof CarbonImmutable) {
+            return false;
+        }
+
+        $ticks = ScheduledTasks::ticks($events, $hour->max($firstSeen), $hour->addHour()->min(ScheduledTasks::judgedUntil()), $gaps === [] ? 1 : 60);
+
+        return array_any($ticks, fn (int $tick): bool => ! array_any($gaps, fn (array $gap): bool => $tick >= $gap[0] && $tick <= $gap[1]));
     }
 }

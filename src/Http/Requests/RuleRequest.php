@@ -11,6 +11,9 @@ use Phattarachai\OpsCore\Alerts\ProbeLevel;
 use Phattarachai\OpsCore\Alerts\RuleType;
 use Phattarachai\OpsCore\Alerts\Severity;
 use Phattarachai\OpsLaravel\Alerts\ChannelRegistry;
+use Phattarachai\OpsLaravel\Enums\Mode;
+use Phattarachai\OpsLaravel\Hub\AppKey;
+use Phattarachai\OpsLaravel\Models\MonitoredApp;
 
 /**
  * One alert rule from the Rules dialog. Which fields apply depends on the type: threshold
@@ -35,6 +38,7 @@ final class RuleRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', ValidationRule::enum(RuleType::class)],
             'signal' => ['required', 'string', 'max:100'],
+            'app' => ['sometimes', 'nullable', 'string', ValidationRule::in($this->apps())],
             'severity' => ['required', ValidationRule::enum(Severity::class)],
             'threshold' => [ValidationRule::requiredIf($this->typeIs(RuleType::Threshold, RuleType::Rate, RuleType::Absence)), 'nullable', 'numeric', ...$this->thresholdBounds()],
             'window_seconds' => [ValidationRule::requiredIf($this->typeIs(RuleType::Threshold, RuleType::Rate)), 'nullable', 'integer', 'min:60', 'max:'.self::MAX_WINDOW_SECONDS],
@@ -58,7 +62,7 @@ final class RuleRequest extends FormRequest
     }
 
     /**
-     * @return array{name: string, type: RuleType, signal: string, severity: Severity, threshold: float, window_seconds: int, distinct_field: ?string, denominator_signal: ?string, min_samples: int, min_level: ProbeLevel, keys: list<string>, environments: list<string>, channels: list<string>, cooldown_seconds: int, resolve_after_seconds: int, active: bool, notify_on_resolve: bool, remind_warnings?: bool}
+     * @return array{name: string, type: RuleType, signal: string, severity: Severity, threshold: float, window_seconds: int, distinct_field: ?string, denominator_signal: ?string, min_samples: int, min_level: ProbeLevel, keys: list<string>, environments: list<string>, channels: list<string>, cooldown_seconds: int, resolve_after_seconds: int, active: bool, notify_on_resolve: bool, remind_warnings?: bool, app?: string|null}
      */
     public function attributesForRule(): array
     {
@@ -83,6 +87,7 @@ final class RuleRequest extends FormRequest
             'active' => $this->boolean('active'),
             'notify_on_resolve' => $this->boolean('notify_on_resolve'),
             ...$this->remindWarnings(),
+            ...$this->has('app') ? ['app' => $this->nullableString('app')] : [],
         ];
     }
 
@@ -112,6 +117,12 @@ final class RuleRequest extends FormRequest
     private function remindWarnings(): array
     {
         return $this->has('remind_warnings') ? ['remind_warnings' => $this->boolean('remind_warnings')] : [];
+    }
+
+    /** @return list<string> the apps a hub's rule can be limited to */
+    private function apps(): array
+    {
+        return Mode::isHub() ? [AppKey::ALL, ...array_map(AppKey::token(...), MonitoredApp::keys())] : [];
     }
 
     /** @return list<string> */

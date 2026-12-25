@@ -4,7 +4,7 @@ import { ChevronRight } from 'lucide-react'
 import { OUTCOME_SEGMENTS, SparkBars } from '../../charts/SparkBars'
 import { t } from '../../i18n'
 import { cn } from '../../lib/cn'
-import { Badge } from '../../ui'
+import { HealthBadge } from '../../ui'
 
 function chartSegments() {
     return {
@@ -39,15 +39,29 @@ function Stat({ stat }) {
     )
 }
 
+function Frame({ href, children }) {
+    const className = 'block min-w-0 rounded border border-zinc-200 bg-white'
+
+    if (!href) {
+        return <div className={className}>{children}</div>
+    }
+
+    return (
+        <Link href={href} className={cn(className, 'group transition hover:border-ops-accent')}>
+            {children}
+        </Link>
+    )
+}
+
 export function AreaBlock({ area }) {
     const segments = area.chart.segments ?? chartSegments()[area.chart.kind] ?? OUTCOME_SEGMENTS
 
     return (
-        <Link href={area.url} className="group block min-w-0 rounded border border-zinc-200 bg-white transition hover:border-ops-accent">
+        <Frame href={area.url}>
             <div className="flex min-h-8 items-center gap-1.5 border-b border-zinc-100 px-2.5 py-1">
                 <h2 className="min-w-0 flex-1 truncate text-xs font-semibold text-zinc-800 group-hover:text-ops-accent-600">{t(area.title)}</h2>
-                <Badge tone={area.health.tone}>{t(area.health.label)}</Badge>
-                <ChevronRight className="size-3.5 shrink-0 text-zinc-400" />
+                <HealthBadge tone={area.health.tone} label={area.health.label} />
+                {area.url && <ChevronRight className="size-3.5 shrink-0 text-zinc-400" />}
             </div>
             <dl className="px-2.5 py-1">
                 {area.stats.map((stat) => (
@@ -57,6 +71,6 @@ export function AreaBlock({ area }) {
             <div className="h-9 px-2.5 pb-2" title={area.chart.span}>
                 {area.chart.series.length > 0 && <SparkBars series={area.chart.series} segments={segments} width={200} height={28} fluid />}
             </div>
-        </Link>
+        </Frame>
     )
 }

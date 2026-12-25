@@ -36,6 +36,8 @@ export default {
     ':kind notice via :channel failed': 'ส่งแจ้งเตือน “:kind” ทาง :channel ไม่สำเร็จ',
 
     // Rules
+    'Each app separately': 'แยกทีละแอป',
+    'All apps added together': 'รวมทุกแอป',
     'New rule': 'สร้าง rule',
     'Add default rules': 'เพิ่ม rule มาตรฐาน',
     ':count default rules are not added yet': 'ยังไม่ได้เพิ่ม rule มาตรฐาน :count รายการ',

@@ -11,6 +11,7 @@ use Override;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
+ * @property string $app
  * @property string $grain
  * @property CarbonImmutable $bucket
  * @property string $endpoint
@@ -27,6 +28,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class OutgoingRollup extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     protected $table = 'ops_outgoing_rollups';

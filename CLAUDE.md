@@ -31,6 +31,28 @@ Ops runs inside the host's queue and request lifecycle, so follow the `laravel-p
 that queue work: a configurable dedicated queue, never record Ops's own jobs/failures, bounded payloads, idempotent
 upserts for rollups, and recording that can never throw into the host request.
 
+## Modes: standalone, recorder, hub
+
+`Enums\Mode` (config `ops.mode`). Everything about several apps lives in `src/Hub`; the README section "Several apps, one
+dashboard" has the behaviour.
+
+- A **recorder never touches the database**. What a recorder writes straight to a table in standalone (schedule runs, job
+  runs, probes, deploys, queue samples) goes into the shared buffer as a JSON entry, and an `EntryStreamRollup` stores it
+  on the hub. A new direct write needs both halves.
+- **`app` is `''` for the app that owns the tables**, on a standalone app and on the hub. It is the last column of every
+  unique key: an upsert must name it, and a raw query must filter on it.
+- Models with `BelongsToApp` follow `AppScope`; `null` reads every app. `ops_incidents` is not scoped, use
+  `Incident::inScope()`.
+- Code that reads the running app (its schedule, `config('horizon')`, routes, users) checks `AppScope::isRemote()` and
+  uses `AppScope::manifest()` instead.
+- **A remote app is `AppDrain::LAG_MINUTES` behind.** Code that compares its telemetry with the clock subtracts
+  `AppScope::lagMinutes()`. In a test, what was sent at 10:15 is there after `rollupAt('… 10:17')`.
+- **Trust no value in an entry.** An `EntryStreamRollup` reads each through `integer()`, `float()`, `text()` or `time()` and
+  writes with `writeRows()`, or one bad row costs the whole minute.
+- **Wherever telemetry can be lost, record it** with `MonitoredApp::recordGap()` for schedule runs (`recordLoss()` only warns),
+  or the lost runs show as missed.
+- Tests: `$this->bootAs('hub')` or `bootAs('recorder', 'shop')`. Redis tests use database 15 and a random prefix.
+
 ## Tests and checks
 
 ```bash

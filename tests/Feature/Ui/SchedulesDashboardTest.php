@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Console\Kernel as ConsoleKernelContract;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Phattarachai\OpsCore\Alerts\ProbeLevel;
@@ -18,6 +22,8 @@ use Phattarachai\OpsLaravel\Samplers\ScheduleHealthProbe;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
 use Phattarachai\OpsLaravel\Ui\Reports\Schedules\ScheduleBoard;
+use Phattarachai\OpsLaravel\Ui\Reports\Schedules\ScheduledTasks;
+use Phattarachai\OpsLaravel\Ui\Reports\Schedules\ScheduleTimeline;
 use Phattarachai\OpsLaravel\Ui\TimeRange;
 
 beforeEach(function (): void {
@@ -188,6 +194,17 @@ it('lays out a day with planned, actual and missed runs, and per-hour counts for
             }));
 });
 
+it('marks an hour of a frequent task missed only once it was due, and not when its runs were skipped', function (): void {
+    app(Schedule::class)->call(fn () => null)->description('ProbeMinute')->everyMinute();
+    schedulesUiRun('2026-09-28 08:10:02', ScheduleRunStatus::Success, task: 'ProbeMinute');
+    schedulesUiRun('2026-09-28 10:00:02', ScheduleRunStatus::Skipped, task: 'ProbeMinute');
+
+    $timeline = pageProps($this->get(route('ops.schedules', ['view' => 'timeline', 'day' => '2026-09-28'])), 'timeline');
+
+    expect($timeline['now_minute'])->toBe(12 * 60 + 30)
+        ->and(array_keys(array_filter(array_column(collect($timeline['tasks'])->firstWhere('task', 'ProbeMinute')['hours'], 'missed'))))->toBe([9, 11, 12]);
+});
+
 it('opens any past day, clamps the future to today and marks nothing missed before recording began', function (): void {
     schedulesUiRun('2026-09-28 08:00:04', ScheduleRunStatus::Success);
 
@@ -224,4 +241,72 @@ it('flags horizon-silenced tasks so the page can hide them', function (): void {
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->where('tasks', fn ($tasks): bool => collect($tasks)->firstWhere('task', 'ProbeHourly')['silenced'] === true
                 && collect($tasks)->where('task', '!=', 'ProbeHourly')->every(fn ($task): bool => $task['silenced'] === false)));
+});
+
+it('reads the last run and the recording start of each task without scanning the run table', function (): void {
+    app(Schedule::class)->call(fn () => null)->description('ProbeMinute')->everyMinute();
+    schedulesUiRun('2026-09-20 09:00:02', ScheduleRunStatus::Success);
+    schedulesUiRun('2026-09-28 10:00:03', ScheduleRunStatus::Failed);
+    schedulesUiRun('2026-09-28 11:00:03', ScheduleRunStatus::Skipped, durationMs: null);
+    schedulesUiRun('2026-09-28 12:29:02', ScheduleRunStatus::Success, task: 'ProbeMinute', expression: '* * * * *');
+
+    $scans = [];
+    DB::listen(function (QueryExecuted $query) use (&$scans): void {
+        if (str_starts_with($query->sql, 'select') && str_contains($query->sql, 'ops_schedule_runs')) {
+            $plan = collect(DB::connection()->getPdo()->query('explain query plan '.$query->toRawSql())->fetchAll())->pluck('detail');
+            $scans = [...$scans, ...$plan->filter(fn (string $step): bool => str_starts_with($step, 'SCAN ops_schedule_runs'))];
+        }
+    });
+
+    $tasks = collect(ScheduleBoard::tasks(TimeRange::fromPreset('24h')))->keyBy('task');
+
+    expect($scans)->toBe([])
+        ->and($tasks['ProbeHourly'])->last_status->toBe('failed')->missed->toBe(22)
+        ->and($tasks['ProbeMinute'])->last_status->toBe('success')->missed->toBe(0);
+});
+
+it('prunes only the routine successes of every-minute tasks early, and calls none of those days missed', function (): void {
+    config()->set('ops.retention.routine_runs_days', 2);
+    app(Schedule::class)->call(fn () => null)->description('ProbeMinute')->everyMinute();
+    $minute = fn (string $at, ScheduleRunStatus $status = ScheduleRunStatus::Success, string $task = 'ProbeMinute'): int => schedulesUiRun($at, $status, task: $task, expression: '* * * * *')->id;
+
+    $expired = schedulesUiRun('2026-08-01 12:00:01', ScheduleRunStatus::Failed)->id;
+    $failure = $minute('2026-09-20 12:00:01', ScheduleRunStatus::Failed);
+    $skip = $minute('2026-09-20 12:01:01', ScheduleRunStatus::Skipped);
+    $routine = $minute('2026-09-20 12:02:01');
+    $dispatched = $minute('2026-09-20 12:03:01');
+    JobRun::query()->create(['uuid' => 'a', 'job_class' => 'App\\Jobs\\Sync', 'queue' => 'default', 'connection' => 'redis', 'attempts' => 1, 'status' => 'success', 'started_at' => '2026-09-20 12:03:02', 'schedule_run_id' => $dispatched]);
+    $latestOfStopped = $minute('2026-09-20 12:04:01', task: 'ProbeStopped');
+    $hourly = schedulesUiRun('2026-09-20 13:00:01', ScheduleRunStatus::Success)->id;
+    $recent = $minute('2026-09-28 12:29:01');
+
+    $this->artisan('ops:prune')->assertSuccessful();
+
+    expect(ScheduleRun::query()->orderBy('id')->pluck('id')->all())->toBe([$failure, $skip, $dispatched, $latestOfStopped, $hourly, $recent]);
+
+    $history = collect(ScheduleTimeline::history()['ProbeMinute'])->pluck('status', 'date');
+
+    expect($history->only(['2026-09-20', '2026-09-22', '2026-09-27', '2026-09-28'])->all())->toBe([
+        '2026-09-20' => 'failed',
+        '2026-09-22' => 'idle',
+        '2026-09-27' => 'missed',
+        '2026-09-28' => 'ok',
+    ]);
+});
+
+it('keeps every-minute successes for the whole run retention by default', function (): void {
+    schedulesUiRun('2026-09-01 12:00:01', ScheduleRunStatus::Success, task: 'ProbeMinute', expression: '* * * * *');
+    schedulesUiRun('2026-09-28 12:00:01', ScheduleRunStatus::Success, task: 'ProbeMinute', expression: '* * * * *');
+
+    $this->artisan('ops:prune')->assertSuccessful();
+
+    expect(ScheduleRun::query()->count())->toBe(2);
+});
+
+it('lists tasks from routes/console.php, which a web request does not load by itself', function (): void {
+    $kernel = new ConsoleKernel(app(), app('events'));
+    $kernel->addCommandRoutePaths([dirname(__DIR__, 2).'/Fixtures/console-routes.php']);
+    app()->instance(ConsoleKernelContract::class, $kernel);
+
+    expect(ScheduledTasks::events()->keys()->all())->toContain('reports:send');
 });

@@ -11,6 +11,7 @@ use Override;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
+ * @property string $app
  * @property string $grain
  * @property CarbonImmutable $bucket
  * @property string $route
@@ -26,6 +27,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class RequestRollup extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     protected $table = 'ops_http_rollups';

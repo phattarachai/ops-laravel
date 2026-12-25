@@ -7,6 +7,7 @@ namespace Phattarachai\OpsLaravel\Ui;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Throwable;
 
 final readonly class TimeFilter
@@ -41,7 +42,7 @@ final readonly class TimeFilter
     /** @return array<string, string> */
     public function params(): array
     {
-        return array_filter([
+        return AppScope::params() + array_filter([
             'window' => $this->window === '24h' ? null : $this->window,
             'from' => $this->window === 'custom' ? $this->from : null,
             'to' => $this->window === 'custom' ? $this->to : null,

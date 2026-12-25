@@ -5,7 +5,7 @@ export function RouteName({ route, uri, methods, showName = false }) {
         return (
             <>
                 <span className="font-semibold text-zinc-900 group-hover:text-ops-accent-600">{route}</span>
-                <span className="ml-1.5 text-[0.6875rem] text-zinc-400">{t('matched no route')}</span>
+                {route === 'unmatched' && <span className="ml-1.5 text-[0.6875rem] text-zinc-400">{t('matched no route')}</span>}
             </>
         )
     }
