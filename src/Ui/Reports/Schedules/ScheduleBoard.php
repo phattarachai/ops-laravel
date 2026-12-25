@@ -15,7 +15,6 @@ use Phattarachai\OpsLaravel\Models\Deploy;
 use Phattarachai\OpsLaravel\Models\ScheduleRun;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
-use Phattarachai\OpsLaravel\Ui\Reports\Jobs\JobIdentity;
 use Phattarachai\OpsLaravel\Ui\Reports\Jobs\RunSql;
 use Phattarachai\OpsLaravel\Ui\TimeRange;
 use stdClass;
@@ -189,7 +188,7 @@ final class ScheduleBoard
             'token' => Format::base64url($task),
             'expressions' => $expressions,
             'cadence' => CronCadence::describe($expressions),
-            'silenced' => JobIdentity::isSilenced($task),
+            'silenced' => ScheduledTasks::isSilenced($task),
             'next_due' => Format::date($nextDue),
             'next_due_at' => $nextDue?->toIso8601String(),
             'runs' => $stats['runs'] ?? 0,

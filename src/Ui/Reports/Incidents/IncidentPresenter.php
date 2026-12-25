@@ -8,6 +8,8 @@ use Carbon\CarbonImmutable;
 use Phattarachai\OpsCore\Alerts\IncidentStatus;
 use Phattarachai\OpsCore\Alerts\ProbeLevel;
 use Phattarachai\OpsCore\Alerts\RuleType;
+use Phattarachai\OpsLaravel\Enums\Mode;
+use Phattarachai\OpsLaravel\Hub\AppKey;
 use Phattarachai\OpsLaravel\Models\Incident;
 use Phattarachai\OpsLaravel\Ui\Format;
 
@@ -22,6 +24,7 @@ final class IncidentPresenter
             'rule_id' => $incident->rule_id,
             'rule_name' => $incident->rule?->name,
             'key' => $incident->key,
+            'app' => self::app($incident),
             'status' => $incident->status->value,
             'is_open' => $incident->status === IncidentStatus::Open,
             'severity' => $incident->severity->value,
@@ -38,6 +41,12 @@ final class IncidentPresenter
             'duration' => Format::duration(self::durationSeconds($incident)),
             'duration_seconds' => self::durationSeconds($incident),
         ];
+    }
+
+    /** Named on a hub only; null for a rule that counts every app together. */
+    public static function app(Incident $incident): ?string
+    {
+        return Mode::isHub() && $incident->app !== AppKey::ALL ? AppKey::label($incident->app) : null;
     }
 
     public static function value(Incident $incident, float $value): string

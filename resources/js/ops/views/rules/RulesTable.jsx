@@ -70,7 +70,7 @@ function columns(onEdit) {
             render: (rule) => (
                 <button type="button" onClick={() => onEdit(rule)} className="block min-w-56 text-left">
                     <span className="block truncate font-semibold text-zinc-900 hover:text-ops-accent-600">{rule.name}</span>
-                    <span className="block truncate font-mono text-[0.6875rem] text-zinc-500">{rule.signal}</span>
+                    <span className="block truncate font-mono text-[0.6875rem] text-zinc-500">{[rule.signal, rule.app].filter(Boolean).join(' · ')}</span>
                 </button>
             ),
         },

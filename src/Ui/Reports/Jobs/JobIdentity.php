@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phattarachai\OpsLaravel\Ui\Reports\Jobs;
 
 use Illuminate\Support\Str;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\JobRun;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
@@ -58,6 +59,10 @@ final class JobIdentity
 
     public static function isSilenced(string $jobClass): bool
     {
+        if (AppScope::isRemote()) {
+            return in_array($jobClass, AppScope::manifest()['silenced'] ?? [], true);
+        }
+
         return in_array($jobClass, (array) config('horizon.silenced', []), true) || self::implementsSilenced($jobClass);
     }
 

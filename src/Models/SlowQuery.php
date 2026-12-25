@@ -11,6 +11,7 @@ use Override;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
+ * @property string $app
  * @property CarbonImmutable $bucket
  * @property string $hash
  * @property string $connection
@@ -22,6 +23,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class SlowQuery extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     protected $table = 'ops_slow_queries';

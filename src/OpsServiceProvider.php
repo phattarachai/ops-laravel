@@ -15,6 +15,8 @@ use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Console\AboutCommand;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Client\Events\ConnectionFailed;
 use Illuminate\Http\Client\Events\ResponseReceived;
@@ -38,11 +40,20 @@ use Phattarachai\OpsLaravel\Buffer\MinuteBuffer;
 use Phattarachai\OpsLaravel\Buffer\RedisMinuteBuffer;
 use Phattarachai\OpsLaravel\Console\AlertsCommand;
 use Phattarachai\OpsLaravel\Console\DeployCommand;
+use Phattarachai\OpsLaravel\Console\ForgetAppCommand;
 use Phattarachai\OpsLaravel\Console\InstallCommand;
 use Phattarachai\OpsLaravel\Console\PruneCommand;
+use Phattarachai\OpsLaravel\Console\ReportCommand;
 use Phattarachai\OpsLaravel\Console\RollupCommand;
+use Phattarachai\OpsLaravel\Enums\Mode;
 use Phattarachai\OpsLaravel\Http\Middleware\AuthorizeOps;
 use Phattarachai\OpsLaravel\Http\Middleware\RecordRequests;
+use Phattarachai\OpsLaravel\Http\Middleware\SelectApp;
+use Phattarachai\OpsLaravel\Hub\AppKey;
+use Phattarachai\OpsLaravel\Hub\ArraySharedStore;
+use Phattarachai\OpsLaravel\Hub\RedisSharedStore;
+use Phattarachai\OpsLaravel\Hub\SharedConnection;
+use Phattarachai\OpsLaravel\Hub\SharedStore;
 use Phattarachai\OpsLaravel\Recorders\CacheRecorder;
 use Phattarachai\OpsLaravel\Recorders\ExceptionRecorder;
 use Phattarachai\OpsLaravel\Recorders\FailedLoginRecorder;
@@ -51,6 +62,8 @@ use Phattarachai\OpsLaravel\Recorders\OutgoingRecorder;
 use Phattarachai\OpsLaravel\Recorders\QueryRecorder;
 use Phattarachai\OpsLaravel\Recorders\RequestRecorder;
 use Phattarachai\OpsLaravel\Recorders\ScheduleRecorder;
+use Phattarachai\OpsLaravel\Recorders\SharedJobRecorder;
+use Phattarachai\OpsLaravel\Recorders\SharedScheduleRecorder;
 use Phattarachai\OpsLaravel\Recorders\SignalRecorder;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
@@ -64,21 +77,28 @@ final class OpsServiceProvider extends ServiceProvider
         Ops::flush();
 
         $this->app->singleton(OpsSettings::class);
+        if (Mode::current() !== Mode::Standalone) {
+            SharedConnection::register();
+        }
+
+        $this->app->singleton(SharedStore::class, fn (): SharedStore => $this->sharedStore());
         $this->app->singleton(MinuteBuffer::class, fn (): MinuteBuffer => $this->buffer());
         $this->app->singleton(RequestRecorder::class);
         $this->app->singleton(OutgoingRecorder::class);
-        $this->app->singleton(JobRecorder::class);
-        $this->app->singleton(ScheduleRecorder::class);
+        $this->app->singleton(JobRecorder::class, fn (Application $app): JobRecorder => Mode::isRecorder() ? $app->make(SharedJobRecorder::class) : $app->build(JobRecorder::class));
+        $this->app->singleton(ScheduleRecorder::class, fn (Application $app): ScheduleRecorder => Mode::isRecorder() ? $app->make(SharedScheduleRecorder::class) : $app->build(ScheduleRecorder::class));
         $this->app->singleton(SignalRecorder::class);
         $this->app->singleton(QueryRecorder::class);
         $this->app->singleton(CacheRecorder::class);
         $this->app->singleton(ChannelRegistry::class);
-        $this->app->bind(AlertEngine::class, fn (): AlertEngine => new AlertEngine(new RuleEvaluator(new DatabaseSignalReader), new EloquentIncidentStore));
+        $this->app->bind(AlertEngine::class, fn (Application $app, array $parameters): AlertEngine => new AlertEngine(
+            new RuleEvaluator(new DatabaseSignalReader),
+            new EloquentIncidentStore($parameters['app'] ?? null),
+        ));
     }
 
     public function boot(): void
     {
-        $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->loadTranslationsFrom(__DIR__.'/../lang', 'ops');
         $this->loadJsonTranslationsFrom(__DIR__.'/../lang');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'ops');
@@ -87,6 +107,13 @@ final class OpsServiceProvider extends ServiceProvider
         $this->registerMiddleware();
         $this->registerListeners();
         $this->registerSchedule();
+        AboutCommand::add('Ops', fn (): array => ['Mode' => Mode::current()->value, 'App' => AppKey::configured() ?: '-']);
+
+        if (Mode::isRecorder()) {
+            return;
+        }
+
+        $this->loadMigrationsFrom(__DIR__.'/../database/migrations');
         $this->registerRoutes();
     }
 
@@ -97,13 +124,28 @@ final class OpsServiceProvider extends ServiceProvider
         }
 
         Route::prefix(trim((string) config('ops.path', 'ops'), '/'))
-            ->middleware([...(array) config('ops.middleware', ['web']), AuthorizeOps::class])
+            ->middleware([...(array) config('ops.middleware', ['web']), AuthorizeOps::class, ...(Mode::isHub() ? [SelectApp::class] : [])])
             ->name('ops.')
             ->group(__DIR__.'/../routes/ui.php');
     }
 
+    private function sharedStore(): SharedStore
+    {
+        return match (config('ops.buffer.driver')) {
+            'array' => new ArraySharedStore,
+            default => new RedisSharedStore(
+                (int) config('ops.shared.ttl_seconds', 10800),
+                max(1, (int) config('ops.shared.max_megabytes', 16)) * 1024 * 1024,
+            ),
+        };
+    }
+
     private function buffer(): MinuteBuffer
     {
+        if (Mode::isRecorder()) {
+            return $this->app->make(SharedStore::class)->buffer(AppKey::configured());
+        }
+
         return match (config('ops.buffer.driver')) {
             'array' => new ArrayMinuteBuffer,
             default => new RedisMinuteBuffer(
@@ -121,7 +163,11 @@ final class OpsServiceProvider extends ServiceProvider
         }
 
         $this->publishes([__DIR__.'/../config/ops.php' => config_path('ops.php')], 'ops-config');
-        $this->publishes([__DIR__.'/../database/migrations' => database_path('migrations')], 'ops-migrations');
+
+        if (! Mode::isRecorder()) {
+            $this->publishes([__DIR__.'/../database/migrations' => database_path('migrations')], 'ops-migrations');
+        }
+
         $this->publishes([__DIR__.'/../lang' => $this->app->langPath('vendor/ops')], 'ops-lang');
     }
 
@@ -131,7 +177,11 @@ final class OpsServiceProvider extends ServiceProvider
             return;
         }
 
-        $this->commands([InstallCommand::class, RollupCommand::class, AlertsCommand::class, PruneCommand::class, DeployCommand::class]);
+        $this->commands([InstallCommand::class, DeployCommand::class, ...match (Mode::current()) {
+            Mode::Recorder => [ReportCommand::class],
+            Mode::Hub => [RollupCommand::class, AlertsCommand::class, PruneCommand::class, ForgetAppCommand::class],
+            Mode::Standalone => [RollupCommand::class, AlertsCommand::class, PruneCommand::class],
+        }]);
     }
 
     private function registerMiddleware(): void
@@ -172,6 +222,12 @@ final class OpsServiceProvider extends ServiceProvider
     {
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
             if (! config('ops.enabled') || ! config('ops.schedule')) {
+                return;
+            }
+
+            if (Mode::isRecorder()) {
+                $schedule->command(ReportCommand::NAME)->everyMinute()->withoutOverlapping(10);
+
                 return;
             }
 

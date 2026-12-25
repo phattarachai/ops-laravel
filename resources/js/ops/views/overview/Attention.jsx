@@ -5,8 +5,9 @@ import { Badge, DataTable, Section } from '../../ui'
 
 const CAP = 12
 
-function columns() {
+function columns(showApp) {
     return [
+        ...(showApp ? [{ key: 'app', label: t('App'), className: 'whitespace-nowrap' }] : []),
         { key: 'area', label: t('Area'), className: 'text-zinc-500', render: (row) => t(row.area) },
         { key: 'name', label: t('Name'), className: 'min-w-40 max-w-80 overflow-hidden font-medium', render: (row) => <span className="block truncate">{row.name}</span> },
         { key: 'label', label: t('Status'), render: (row) => <Badge tone={row.tone}>{t(row.label)}</Badge> },
@@ -14,7 +15,7 @@ function columns() {
     ]
 }
 
-export function Attention({ rows, windowLabel }) {
+export function Attention({ rows, windowLabel, showApp = false }) {
     const [showAll, setShowAll] = useState(false)
     const shown = showAll ? rows : rows.slice(0, CAP)
 
@@ -31,7 +32,7 @@ export function Attention({ rows, windowLabel }) {
                 )
             }
         >
-            <DataTable columns={columns()} rows={shown} rowKey={(row) => `${row.url}|${row.name}`} rowHref={(row) => row.url} empty={t('Nothing needs attention')} flush />
+            <DataTable columns={columns(showApp)} rows={shown} rowKey={(row) => `${row.url}|${row.name}`} rowHref={(row) => row.url} empty={t('Nothing needs attention')} flush />
         </Section>
     )
 }

@@ -11,6 +11,7 @@ use Override;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
+ * @property string $app
  * @property CarbonImmutable $bucket
  * @property string $signal
  * @property string $key
@@ -19,6 +20,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class SignalValue extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     protected $table = 'ops_signal_values';

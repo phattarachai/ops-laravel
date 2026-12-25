@@ -43,17 +43,7 @@ class ScheduleRecorder
 
     public function starting(ScheduledTaskStarting $event): void
     {
-        $this->guard(function () use ($event): void {
-            $run = ScheduleRun::query()->create([
-                'task' => self::taskName($event->task),
-                'expression' => $event->task->getExpression(),
-                'status' => ScheduleRunStatus::Running,
-                'started_at' => now(),
-            ]);
-
-            $this->running[$event->task->mutexName()] = $run;
-            OpsContext::stampOrigin(OpsContext::SCHEDULE, $run->id);
-        });
+        $this->guard(fn () => $this->open($event->task));
     }
 
     public function finished(ScheduledTaskFinished $event): void
@@ -73,12 +63,7 @@ class ScheduleRecorder
 
     public function skipped(ScheduledTaskSkipped $event): void
     {
-        $this->guard(fn () => ScheduleRun::query()->create([
-            'task' => self::taskName($event->task),
-            'expression' => $event->task->getExpression(),
-            'status' => ScheduleRunStatus::Skipped,
-            'started_at' => now(),
-        ]));
+        $this->guard(fn () => $this->storeSkip($event->task, CarbonImmutable::now()));
     }
 
     public function commandStarting(CommandStarting $event): void
@@ -87,11 +72,7 @@ class ScheduleRecorder
             $this->recordMaintenanceSkips();
         }
 
-        $this->guard(function () use ($event): void {
-            $run = $this->adoptableRun((string) $event->command);
-
-            OpsContext::stampOrigin($run instanceof ScheduleRun ? OpsContext::SCHEDULE : OpsContext::CONSOLE, $run?->id);
-        });
+        $this->guard(fn () => $this->adopt((string) $event->command));
     }
 
     /**
@@ -109,12 +90,7 @@ class ScheduleRecorder
 
             collect(app(Schedule::class)->events())
                 ->filter(fn (Event $task): bool => ! $task->runsInMaintenanceMode() && $task->runsInEnvironment(app()->environment()) && self::isDue($task, $now))
-                ->each(fn (Event $task) => ScheduleRun::query()->create([
-                    'task' => self::taskName($task),
-                    'expression' => $task->getExpression(),
-                    'status' => ScheduleRunStatus::Skipped,
-                    'started_at' => $now,
-                ]));
+                ->each(fn (Event $task) => $this->storeSkip($task, $now));
         });
     }
 
@@ -124,6 +100,36 @@ class ScheduleRecorder
         $date = $task->timezone ? $now->setTimezone($task->timezone) : $now;
 
         return (new CronExpression($task->getExpression()))->isDue($date->toDateTimeString());
+    }
+
+    protected function open(Event $task): void
+    {
+        $run = ScheduleRun::query()->create([
+            'task' => self::taskName($task),
+            'expression' => $task->getExpression(),
+            'status' => ScheduleRunStatus::Running,
+            'started_at' => now(),
+        ]);
+
+        $this->running[$task->mutexName()] = $run;
+        OpsContext::stampOrigin(OpsContext::SCHEDULE, $run->id);
+    }
+
+    protected function storeSkip(Event $task, CarbonImmutable $at): void
+    {
+        ScheduleRun::query()->create([
+            'task' => self::taskName($task),
+            'expression' => $task->getExpression(),
+            'status' => ScheduleRunStatus::Skipped,
+            'started_at' => $at,
+        ]);
+    }
+
+    protected function adopt(string $command): void
+    {
+        $run = $this->adoptableRun($command);
+
+        OpsContext::stampOrigin($run instanceof ScheduleRun ? OpsContext::SCHEDULE : OpsContext::CONSOLE, $run?->id);
     }
 
     protected function adoptableRun(string $command): ?ScheduleRun

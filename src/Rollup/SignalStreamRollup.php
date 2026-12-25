@@ -24,7 +24,7 @@ class SignalStreamRollup extends StreamRollup
 
         foreach ($data->grouped() as $dims => $metrics) {
             [$signal, $key] = array_pad(MinuteData::split($dims), 2, '');
-            $counts[] = ['bucket' => $minute, 'signal' => $signal, 'key' => $key, 'count' => $metrics['c'] ?? 0, 'created_at' => $now, 'updated_at' => $now];
+            $counts[] = ['app' => $this->app, 'bucket' => $minute, 'signal' => $signal, 'key' => $key, 'count' => $metrics['c'] ?? 0, 'created_at' => $now, 'updated_at' => $now];
         }
 
         foreach (array_chunk($counts, 500) as $chunk) {
@@ -36,7 +36,7 @@ class SignalStreamRollup extends StreamRollup
         }
     }
 
-    /** @return list<array{bucket: CarbonImmutable, signal: string, key: string, field: string, value: string}> */
+    /** @return list<array{app: string, bucket: CarbonImmutable, signal: string, key: string, field: string, value: string}> */
     private function values(CarbonImmutable $minute, MinuteData $data): array
     {
         $values = [];
@@ -50,7 +50,7 @@ class SignalStreamRollup extends StreamRollup
 
             [$dims, $field, $value] = array_map(strval(...), $decoded);
             [$signal, $key] = array_pad(MinuteData::split($dims), 2, '');
-            $values["{$dims}|{$field}|{$value}"] = ['bucket' => $minute, 'signal' => $signal, 'key' => $key, 'field' => $field, 'value' => $value];
+            $values["{$dims}|{$field}|{$value}"] = ['app' => $this->app, 'bucket' => $minute, 'signal' => $signal, 'key' => $key, 'field' => $field, 'value' => $value];
         }
 
         return array_values($values);

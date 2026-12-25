@@ -1,0 +1,61 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Phattarachai\OpsLaravel\Hub;
+
+use Closure;
+use Phattarachai\OpsLaravel\Models\MonitoredApp;
+
+/**
+ * The app every telemetry query is limited to, applied by the BelongsToApp global scope. Null, the
+ * only value outside a hub, reads every row.
+ */
+final class AppScope
+{
+    private static ?string $app = null;
+
+    /** @var array<string, mixed>|null */
+    private static ?array $manifest = null;
+
+    public static function current(): ?string
+    {
+        return self::$app;
+    }
+
+    /** Reading an app other than the running one, whose schedule, queues, routes and users are not ours. */
+    public static function isRemote(): bool
+    {
+        return self::$app !== null && self::$app !== AppKey::OWN;
+    }
+
+    /**
+     * What the scoped remote app last said about itself, see AppManifest.
+     *
+     * @return array<string, mixed>
+     */
+    public static function manifest(): array
+    {
+        return self::$manifest ??= self::isRemote()
+            ? MonitoredApp::query()->where('app', self::$app)->first()->manifest ?? []
+            : [];
+    }
+
+    /**
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $callback
+     * @return TResult
+     */
+    public static function run(?string $app, Closure $callback): mixed
+    {
+        [$previousApp, $previousManifest] = [self::$app, self::$manifest];
+        [self::$app, self::$manifest] = [$app, null];
+
+        try {
+            return $callback();
+        } finally {
+            [self::$app, self::$manifest] = [$previousApp, $previousManifest];
+        }
+    }
+}

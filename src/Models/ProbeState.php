@@ -9,6 +9,7 @@ use Override;
 use Phattarachai\OpsCore\Alerts\ProbeLevel;
 
 /**
+ * @property string $app
  * @property string $signal
  * @property string $key
  * @property ProbeLevel $level
@@ -18,6 +19,8 @@ use Phattarachai\OpsCore\Alerts\ProbeLevel;
  */
 final class ProbeState extends OpsModel
 {
+    use BelongsToApp;
+
     protected $table = 'ops_probe_states';
 
     #[Override]

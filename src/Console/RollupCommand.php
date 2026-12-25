@@ -7,16 +7,21 @@ namespace Phattarachai\OpsLaravel\Console;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
+use Phattarachai\OpsLaravel\Enums\Mode;
+use Phattarachai\OpsLaravel\Hub\AppDrain;
+use Phattarachai\OpsLaravel\Hub\AppHealthProbe;
 use Phattarachai\OpsLaravel\Ops;
 use Phattarachai\OpsLaravel\Rollup\StreamRollup;
 use Phattarachai\OpsLaravel\Rollup\StreamRollups;
 use Phattarachai\OpsLaravel\Samplers\DeployRecorder;
 use Phattarachai\OpsLaravel\Samplers\QueueSampler;
 use Phattarachai\OpsLaravel\Samplers\SystemSampler;
+use Throwable;
 
 /**
  * Rolls every closed minute after the high-water mark (at most 170 minutes back, inside the
- * buffer TTL) for each stream, refolds the touched hours, then advances the mark.
+ * buffer TTL) for each stream, refolds the touched hours, then advances the mark. A hub then does
+ * the same for every recorder app, see AppDrain.
  */
 final class RollupCommand extends Command
 {
@@ -28,7 +33,7 @@ final class RollupCommand extends Command
 
     protected $description = 'Roll closed minutes of Ops telemetry from the buffer into the ops_* tables';
 
-    public function handle(StreamRollups $rollups, QueueSampler $queues, SystemSampler $system, DeployRecorder $deploys): int
+    public function handle(StreamRollups $rollups, QueueSampler $queues, SystemSampler $system, DeployRecorder $deploys, AppHealthProbe $health): int
     {
         if (! Ops::recording()) {
             return self::SUCCESS;
@@ -50,9 +55,30 @@ final class RollupCommand extends Command
         rescue(fn () => $system->sample($to));
         rescue(fn () => $deploys->detect());
 
+        if (Mode::isHub()) {
+            $rolled += $this->drainApps($to, $health);
+        }
+
         $this->components->info("Rolled {$rolled} stream minutes, folded {$hours} hour rows.");
 
         return self::SUCCESS;
+    }
+
+    private function drainApps(CarbonImmutable $to, AppHealthProbe $health): int
+    {
+        try {
+            $rolled = app(AppDrain::class)->drain($to);
+        } catch (Throwable $exception) {
+            report($exception);
+            $health->publishBuffer(readable: false);
+
+            return 0;
+        }
+
+        $health->publishBuffer(readable: true);
+        $health->publishApps();
+
+        return $rolled;
     }
 
     /** @param  list<CarbonImmutable>  $minutes */

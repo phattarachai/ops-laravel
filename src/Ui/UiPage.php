@@ -6,6 +6,10 @@ namespace Phattarachai\OpsLaravel\Ui;
 
 use Inertia\Inertia;
 use Inertia\Response;
+use Phattarachai\OpsLaravel\Enums\Mode;
+use Phattarachai\OpsLaravel\Hub\AppKey;
+use Phattarachai\OpsLaravel\Hub\AppScope;
+use Phattarachai\OpsLaravel\Models\MonitoredApp;
 
 /**
  * Every dashboard screen renders the one host page component (`Ops` by default, the stub that
@@ -28,6 +32,7 @@ final class UiPage
                 'home_url' => route('ops.overview'),
                 'app_name' => config('app.name'),
                 'environment' => app()->environment(),
+                ...(Mode::isHub() ? ['apps' => self::apps()] : []),
             ],
         ]);
     }
@@ -40,6 +45,21 @@ final class UiPage
     public static function toast(string $text, array $vars = [], string $tone = 'success'): void
     {
         session()->flash(self::FLASH_KEY, ['message' => __($text, $vars, Format::locale()), 'tone' => $tone]);
+    }
+
+    /**
+     * The app filter of a hub.
+     *
+     * @return array{selected: string, options: list<array{value: string, label: string}>}
+     */
+    private static function apps(): array
+    {
+        $current = AppScope::current();
+
+        return [
+            'selected' => $current === null ? AppKey::ALL : AppKey::token($current),
+            'options' => array_map(fn (string $app): array => ['value' => AppKey::token($app), 'label' => AppKey::label($app)], MonitoredApp::keys()),
+        ];
     }
 
     /** @return array{flash?: array{message: array{message: string, tone: string}}} */

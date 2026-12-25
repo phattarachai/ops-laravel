@@ -10,6 +10,41 @@ return [
     'enabled' => env('OPS_ENABLED', true),
 
     /*
+    | `standalone` records, rolls up, alerts on and shows this app alone. For several apps on one
+    | machine, make one the `hub` and the others `recorder`: a recorder has no ops_* tables, no
+    | dashboard and no alerts, and only writes to a Redis buffer it shares with the hub.
+    */
+    'mode' => env('OPS_MODE', 'standalone'),
+
+    /*
+    | This app's key on the hub: a lower-case slug, unique among the apps. A recorder records
+    | nothing without one. On the hub it is only the label of its own telemetry.
+    */
+    'app' => env('OPS_APP'),
+
+    /*
+    | The Redis buffer recorders and hub share. Host and credentials come from `connection`, one of
+    | this app's Redis connections; `database` and `prefix` replace that connection's own, and must
+    | be the same in every app. An app that reaches `max_megabytes` (its telemetry not yet rolled,
+    | which only builds up while the hub is down) drops telemetry until the hub catches up.
+    */
+    'shared' => [
+        'connection' => env('OPS_SHARED_REDIS_CONNECTION', 'default'),
+        'database' => env('OPS_SHARED_REDIS_DB', 0),
+        'prefix' => 'ops-shared:',
+        'max_megabytes' => env('OPS_SHARED_MAX_MB', 16),
+        'ttl_seconds' => 3 * 3600,
+        'timeout_seconds' => 0.5,
+    ],
+
+    /*
+    | Hub only: minutes without a report from an app before its `app.health` probe turns critical.
+    */
+    'hub' => [
+        'silent_after_minutes' => 10,
+    ],
+
+    /*
     | The database connection the ops_* tables live on. Null uses the default connection.
     */
     'connection' => env('OPS_DB_CONNECTION'),
@@ -46,7 +81,8 @@ return [
     ],
 
     /*
-    | Register ops:rollup (every minute) and ops:prune (daily) on the host scheduler.
+    | Register ops:rollup and ops:alerts (every minute) and ops:prune (daily) on the host scheduler,
+    | or ops:report (every minute) in a recorder app.
     */
     'schedule' => true,
 

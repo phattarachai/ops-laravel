@@ -8,15 +8,18 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Cron\CronExpression;
 use DateTimeZone;
+use Illuminate\Console\Scheduling\CacheEventMutex;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Collection;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Recorders\ScheduleRecorder;
 use Phattarachai\OpsLaravel\Ui\Format;
+use Phattarachai\OpsLaravel\Ui\Reports\Jobs\JobIdentity;
 
 /**
  * The live schedule (`app(Schedule::class)->events()` for this environment), grouped by the task
- * name the recorder writes, so one task scheduled by several cron calls is one row.
+ * name the recorder writes (or, on a hub reading another app, the schedule that app sent), so one task scheduled by several cron calls is one row.
  */
 final class ScheduledTasks
 {
@@ -27,9 +30,21 @@ final class ScheduledTasks
      */
     public static function events(): Collection
     {
+        if (AppScope::isRemote()) {
+            return self::remoteEvents();
+        }
+
         return collect(app(Schedule::class)->events())
             ->filter(fn (Event $event): bool => $event->runsInEnvironment(app()->environment()))
             ->groupBy(fn (Event $event): string => ScheduleRecorder::taskName($event));
+    }
+
+    /** Whether Horizon hides the task, as the app that schedules it sees it. */
+    public static function isSilenced(string $task): bool
+    {
+        return AppScope::isRemote()
+            ? collect(AppScope::manifest()['schedule'] ?? [])->contains(fn (array $entry): bool => $entry['task'] === $task && $entry['silenced'])
+            : JobIdentity::isSilenced($task);
     }
 
     public static function decode(string $token): ?string
@@ -50,6 +65,20 @@ final class ScheduledTasks
         $ticks = $events->flatMap(fn (Event $event): array => self::eventTicks($event, $from, $to, $limit))->unique()->sort()->values()->all();
 
         return array_slice($ticks, 0, $limit);
+    }
+
+    /**
+     * The schedule the app sent the hub, as events that are only read, never run.
+     *
+     * @return Collection<string, Collection<int, Event>>
+     */
+    private static function remoteEvents(): Collection
+    {
+        return collect(AppScope::manifest()['schedule'] ?? [])
+            ->groupBy('task')
+            ->map(fn (Collection $entries): Collection => $entries->map(
+                fn (array $entry): Event => new Event(app(CacheEventMutex::class), $entry['task'], $entry['timezone'])->cron($entry['expression']),
+            )->values());
     }
 
     /**

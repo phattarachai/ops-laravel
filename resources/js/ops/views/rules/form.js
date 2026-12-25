@@ -11,6 +11,7 @@ const list = (text) =>
 export function blankDraft() {
     return {
         name: '',
+        app: '',
         type: 'threshold',
         signal: '',
         severity: 'warning',
@@ -35,6 +36,7 @@ export function blankDraft() {
 export function toDraft(rule) {
     return {
         name: rule.name,
+        app: rule.app ?? '',
         type: rule.type,
         signal: rule.signal,
         severity: rule.severity,
@@ -59,6 +61,7 @@ export function toDraft(rule) {
 export function toPayload(draft) {
     return {
         name: draft.name,
+        app: draft.app === '' ? null : draft.app,
         type: draft.type,
         signal: draft.signal,
         severity: draft.severity,

@@ -11,7 +11,10 @@ use Phattarachai\OpsCore\Alerts\RuleType;
 use Phattarachai\OpsCore\Alerts\Severity;
 use Phattarachai\OpsLaravel\Alerts\ChannelRegistry;
 use Phattarachai\OpsLaravel\Alerts\DefaultRules;
+use Phattarachai\OpsLaravel\Enums\Mode;
+use Phattarachai\OpsLaravel\Hub\AppKey;
 use Phattarachai\OpsLaravel\Models\Incident;
+use Phattarachai\OpsLaravel\Models\MonitoredApp;
 use Phattarachai\OpsLaravel\Models\Rule;
 use Phattarachai\OpsLaravel\Signals\BuiltInSignals;
 use Phattarachai\OpsLaravel\Ui\Format;
@@ -52,11 +55,20 @@ final class RuleRows
             'signals' => array_map(fn (string $signal, string $description): array => ['value' => $signal, 'description' => $description], array_keys(BuiltInSignals::all()), BuiltInSignals::all()),
             'channels' => app(ChannelRegistry::class)->names(),
             'environment' => app()->environment(),
+            'apps' => self::apps(),
             'missing_defaults' => count(array_filter($definitions, fn (array $definition): bool => ! in_array($definition['slug'], $slugs, true))),
             'store_url' => route('ops.rules.store'),
             'defaults_url' => route('ops.rules.defaults'),
             'incidents_url' => route('ops.incidents'),
         ];
+    }
+
+    /** @return list<array{value: string, label: string}> what a hub's rule can be limited to; empty elsewhere */
+    private static function apps(): array
+    {
+        return Mode::isHub()
+            ? array_map(fn (string $app): array => ['value' => AppKey::token($app), 'label' => AppKey::label($app)], MonitoredApp::keys())
+            : [];
     }
 
     /** @return array<string, mixed> */
@@ -65,6 +77,7 @@ final class RuleRows
         return [
             'id' => $rule->id,
             'slug' => $rule->slug,
+            'app' => $rule->app,
             'name' => $rule->name,
             'type' => $rule->type->value,
             'signal' => $rule->signal,

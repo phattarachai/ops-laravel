@@ -12,6 +12,7 @@ use Phattarachai\OpsLaravel\Enums\JobRunStatus;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
+ * @property string $app
  * @property string|null $uuid
  * @property string $job_class
  * @property string|null $queue
@@ -32,6 +33,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class JobRun extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     protected $table = 'ops_job_runs';

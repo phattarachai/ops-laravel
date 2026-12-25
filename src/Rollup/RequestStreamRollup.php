@@ -38,6 +38,7 @@ class RequestStreamRollup extends StreamRollup
         $groups = [];
 
         RequestRollup::query()
+            ->where('app', $this->app)
             ->where('grain', 'minute')
             ->where('bucket', '>=', $fromHour)
             ->where('bucket', '<', $toHour->addHour())
@@ -54,7 +55,7 @@ class RequestStreamRollup extends StreamRollup
         $rows = array_map(fn (array $group): array => $this->row('hour', $group), array_values($groups));
 
         foreach (array_chunk($rows, 500) as $chunk) {
-            RequestRollup::query()->upsert($chunk, ['grain', 'bucket', ...self::DIMENSIONS], ['requests', 'sum_ms', 'max_ms', 'p50_ms', 'p95_ms', 'histogram', 'updated_at']);
+            RequestRollup::query()->upsert($chunk, ['grain', 'bucket', ...self::DIMENSIONS, 'app'], ['requests', 'sum_ms', 'max_ms', 'p50_ms', 'p95_ms', 'histogram', 'updated_at']);
         }
 
         return count($rows);
@@ -123,6 +124,7 @@ class RequestStreamRollup extends StreamRollup
         }
 
         $existing = UserRequestRollup::query()
+            ->where('app', $this->app)
             ->where('bucket', $hour)
             ->whereIn('route', array_unique(array_column($minuteRows, 'route')))
             ->get()
@@ -134,6 +136,7 @@ class RequestStreamRollup extends StreamRollup
 
             return [
                 ...$row,
+                'app' => $this->app,
                 'bucket' => $hour,
                 'requests' => $row['requests'] + ($current->requests ?? 0),
                 'status_4xx' => $row['status_4xx'] + ($current->status_4xx ?? 0),
@@ -147,7 +150,7 @@ class RequestStreamRollup extends StreamRollup
         }, $minuteRows);
 
         foreach (array_chunk($rows, 500) as $chunk) {
-            UserRequestRollup::query()->upsert($chunk, ['bucket', 'route', 'user_id'], ['segment', 'requests', 'status_4xx', 'status_429', 'status_5xx', 'sum_ms', 'peak_per_minute', 'updated_at']);
+            UserRequestRollup::query()->upsert($chunk, ['bucket', 'route', 'user_id', 'app'], ['segment', 'requests', 'status_4xx', 'status_429', 'status_5xx', 'sum_ms', 'peak_per_minute', 'updated_at']);
         }
 
         $this->recordBusyUsers($minute, $minuteRows);
@@ -162,6 +165,7 @@ class RequestStreamRollup extends StreamRollup
         $now = now();
 
         $signals = array_values(array_map(fn (array $row): array => [
+            'app' => $this->app,
             'bucket' => $minute,
             'signal' => BuiltInSignals::USER_ROUTE,
             'key' => mb_substr("user:{$row['user_id']}|{$row['route']}", 0, 255),
@@ -216,6 +220,7 @@ class RequestStreamRollup extends StreamRollup
         return [
             ...$group,
             ...HistogramRows::percentiles($bucket),
+            'app' => $this->app,
             'grain' => $grain,
             'histogram' => json_encode($group['histogram']),
             'created_at' => now(),

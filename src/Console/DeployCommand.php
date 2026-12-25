@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Phattarachai\OpsLaravel\Console;
 
 use Illuminate\Console\Command;
+use Phattarachai\OpsLaravel\Buffer\MinuteBuffer;
+use Phattarachai\OpsLaravel\Enums\Mode;
+use Phattarachai\OpsLaravel\Rollup\DeployStreamRollup;
 use Phattarachai\OpsLaravel\Samplers\DeployRecorder;
 
 final class DeployCommand extends Command
@@ -24,9 +27,22 @@ final class DeployCommand extends Command
         }
 
         $description = $this->option('description');
-        $deploys->record($release, is_string($description) ? $description : null);
+        $this->record($deploys, $release, is_string($description) ? $description : null);
         $this->components->info("Deploy {$release} recorded.");
 
         return self::SUCCESS;
+    }
+
+    private function record(DeployRecorder $deploys, string $release, ?string $description): void
+    {
+        if (! Mode::isRecorder()) {
+            $deploys->record($release, $description);
+
+            return;
+        }
+
+        app(MinuteBuffer::class)->add(DeployStreamRollup::STREAM, now(), [], members: [
+            json_encode(['release' => $release, 'description' => $description, 'deployed_ms' => (int) now()->getTimestampMs()], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR),
+        ]);
     }
 }

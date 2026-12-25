@@ -10,11 +10,13 @@ use Illuminate\Database\Eloquent\MassPrunable;
 use Override;
 
 /**
+ * @property string $app
  * @property string $stream
  * @property CarbonImmutable $bucket
  */
 final class RollupLedger extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     public const null UPDATED_AT = null;

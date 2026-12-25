@@ -1,9 +1,10 @@
 import { TimeFilter } from '../charts'
 import { OpsPage } from '../shell/OpsPage'
 import { AreaBlock } from './overview/AreaBlock'
+import { AppsTable } from './overview/AppsTable'
 import { Attention } from './overview/Attention'
 
-export default function Overview({ time_filter, areas, attention }) {
+export default function Overview({ time_filter, areas, apps, attention }) {
     return (
         <OpsPage title="Overview" toolbar={<TimeFilter />}>
             <div className="space-y-3">
@@ -12,7 +13,8 @@ export default function Overview({ time_filter, areas, attention }) {
                         <AreaBlock key={area.key} area={area} />
                     ))}
                 </div>
-                <Attention rows={attention} windowLabel={time_filter.label} />
+                {apps && <AppsTable apps={apps} />}
+                <Attention rows={attention} windowLabel={time_filter.label} showApp={Boolean(apps)} />
             </div>
         </OpsPage>
     )

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phattarachai\OpsLaravel\Ui\Reports\Requests;
 
 use Illuminate\Support\Str;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\RequestRollup;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\TimeFilter;
@@ -26,7 +27,7 @@ final class RouteCatalog
 
     public static function uri(string $route): ?string
     {
-        $uri = str_contains($route, '/') ? $route : app('router')->getRoutes()->getByName($route)?->uri();
+        $uri = str_contains($route, '/') || AppScope::isRemote() ? self::rawUri($route) : app('router')->getRoutes()->getByName($route)?->uri();
 
         return $uri === null ? null : '/'.ltrim($uri, '/');
     }
@@ -51,6 +52,12 @@ final class RouteCatalog
     public static function url(string $route, TimeFilter $filter, array $query = []): string
     {
         return route('ops.requests.show', ['token' => self::token($route), ...$query, ...$filter->params()]);
+    }
+
+    /** A route recorded by its URI; a named one of another app has a URI only that app's router knows. */
+    private static function rawUri(string $route): ?string
+    {
+        return str_contains($route, '/') ? $route : null;
     }
 
     private static function group(string $route): string

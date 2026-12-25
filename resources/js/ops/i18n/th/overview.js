@@ -1,4 +1,9 @@
 export default {
+    Apps: 'แอป',
+    'Last report': 'ส่งข้อมูลล่าสุด',
+    Silent: 'เงียบ',
+    'Failed jobs': 'Job ที่ fail',
+    'Failed schedules': 'Schedule ที่ fail',
     Succeeded: 'สำเร็จ',
     Failed: 'ล้มเหลว',
     Area: 'ส่วน',

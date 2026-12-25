@@ -6,6 +6,7 @@ namespace Phattarachai\OpsLaravel\Ui\Reports\Jobs;
 
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
+use Phattarachai\OpsLaravel\Hub\AppScope;
 use Phattarachai\OpsLaravel\Models\JobRun;
 use Phattarachai\OpsLaravel\Ui\Format;
 use Phattarachai\OpsLaravel\Ui\OpsCache;
@@ -21,6 +22,10 @@ final class JobQueues
 {
     public static function hasHorizon(): bool
     {
+        if (AppScope::isRemote()) {
+            return self::supervisors() !== [];
+        }
+
         return is_array(config('horizon.defaults')) || is_array(config('horizon.environments'));
     }
 
@@ -29,6 +34,10 @@ final class JobQueues
      */
     public static function supervisors(): array
     {
+        if (AppScope::isRemote()) {
+            return AppScope::manifest()['supervisors'] ?? [];
+        }
+
         $plan = array_replace_recursive((array) config('horizon.defaults', []), (array) config('horizon.environments.'.app()->environment(), []));
 
         return collect($plan)

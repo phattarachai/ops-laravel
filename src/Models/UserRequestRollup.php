@@ -11,6 +11,7 @@ use Override;
 use Phattarachai\OpsLaravel\Settings\OpsSettings;
 
 /**
+ * @property string $app
  * @property CarbonImmutable $bucket
  * @property string $route
  * @property string $user_id
@@ -24,6 +25,7 @@ use Phattarachai\OpsLaravel\Settings\OpsSettings;
  */
 final class UserRequestRollup extends OpsModel
 {
+    use BelongsToApp;
     use MassPrunable;
 
     protected $table = 'ops_http_user_rollups';
