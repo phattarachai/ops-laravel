@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Events\CommandStarting;
+use Illuminate\Console\Events\ScheduledBackgroundTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Console\Events\ScheduledTaskStarting;
 use Illuminate\Console\Scheduling\Schedule;
@@ -128,6 +129,30 @@ it('hands the run id to the process a command task runs in, and takes it back af
 
     expect($child())->toBe('')
         ->and(getenv(SharedScheduleRecorder::RUN_VARIABLE))->toBeFalse();
+});
+
+it('reports the end of a background run from the process that sees it end', function (): void {
+    $task = app(Schedule::class)->command('inspire')->hourly()->runInBackground();
+
+    event(new ScheduledTaskStarting($task));
+    $started = buffered('run')[0];
+    event(new ScheduledTaskFinished($task, 0.01));
+
+    expect(buffered('run'))->toBe([$started]);
+
+    // The schedule:finish process, two minutes on, with the environment the task was launched with.
+    $this->travelTo(CarbonImmutable::parse('2026-10-08 10:17:10'));
+    putenv(SharedScheduleRecorder::RUN_VARIABLE.'='.$started['uid']);
+    $task->exitCode = 1;
+
+    try {
+        event(new ScheduledBackgroundTaskFinished($task));
+    } finally {
+        putenv(SharedScheduleRecorder::RUN_VARIABLE);
+    }
+
+    expect(buffered('run'))->toHaveCount(1)
+        ->and(buffered('run')[0])->toMatchArray([...$started, 'status' => 'failed', 'exit_code' => 1, 'duration_ms' => 120_000]);
 });
 
 it('records nothing and says why without a usable app key', function (?string $key): void {
