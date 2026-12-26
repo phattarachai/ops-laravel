@@ -10,7 +10,7 @@
 
 Self-hosted Laravel monitoring that replaces Pulse: request, job, schedule and outgoing-HTTP telemetry, rollups, an
 Inertia React dashboard, and alerting by mail and Slack. The framework-free math (rollups, latency histograms, alert rule
-evaluation, incident lifecycle) lives in [`phattarachai/ops-core`](https://github.com/phattarachai/ops-core).
+evaluation, incident lifecycle) lives in `core/`, under the `Phattarachai\OpsCore` namespace.
 
 > **Status: 0.x.** The API can still change between minor versions until `v1.0`.
 
@@ -207,15 +207,8 @@ vendor/bin/pint              # composer format
 vendor/bin/phpstan analyse   # composer analyse — larastan level 5, baselined
 ```
 
-`phattarachai/ops-core` resolves from Packagist. To change core and this package together, point it at a sibling
-checkout for that work, and don't commit the change: a committed path repository breaks Dependabot, which has no sibling.
-
-```bash
-composer config repositories.ops-core '{"type": "path", "url": "../ops-core", "options": {"symlink": true, "versions": {"phattarachai/ops-core": "0.1.1"}}}'
-composer update phattarachai/ops-core
-```
-
-Set `versions` to the version the constraint in `composer.json` needs.
+`core/` was the separate package `phattarachai/ops-core` before it moved in here. The namespace is unchanged, so an app that
+imports a `Phattarachai\OpsCore` class needs no code change: updating this package removes the old one from the lock.
 
 ## License
 

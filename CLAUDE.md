@@ -12,18 +12,17 @@ Status: M1 skeleton only — provider, config, `Ops` auth surface and facade. No
 
 ## Core first
 
-Framework-free logic lives in [`phattarachai/ops-core`](https://github.com/phattarachai/ops-core) (sibling checkout at
-`../ops-core`, wired here through a symlinked path repository). Before writing rollup math,
-latency histogram bucketing/percentiles, alert rule evaluation or incident state transitions, put it in core. This
-package keeps only the Laravel wiring: config → constructor arguments, DB/queue/cache, routes, Inertia, mail and Slack.
+Framework-free logic lives in `core/` (namespace `Phattarachai\OpsCore`, tests in `tests/Core`). Before writing rollup
+math, latency histogram bucketing/percentiles, alert rule evaluation or incident state transitions, put it in core.
+`src/` keeps only the Laravel wiring: config → constructor arguments, DB/queue/cache, routes, Inertia, mail and Slack.
 
-- Core is framework-free: no `illuminate/*`, no `config()`, no `now()`. Everything arrives through arguments; core's
-  arch test enforces it.
-- Order: core change → core release (tag + GitHub release, which pings Packagist) → bump `phattarachai/ops-core` here.
-  Locally the path repository lets both move together, but CI resolves core from Packagist, so an unreleased core
-  change turns this package's CI red.
-- If a fix can't wait for a core release, ship it here and open a follow-up to move it into core. Don't leave a
-  permanent fork of core logic in this package.
+- Core is framework-free: no `illuminate/*`, no `config()`, no `now()`. Everything arrives through arguments, time as a
+  value; `tests/Core/ArchTest.php` enforces it.
+- Core is pure: the same inputs give the same output, and it does no I/O.
+- **Keep the `Phattarachai\OpsCore` namespace.** Apps import it (`ProbeLevel`, `IncidentChannel`), so renaming a class
+  there is a breaking change.
+- It was the separate package `phattarachai/ops-core` until v0.1.1. The `replace` in `composer.json` makes composer
+  drop that package from an app's lock when it updates this one.
 
 ## Host safety
 

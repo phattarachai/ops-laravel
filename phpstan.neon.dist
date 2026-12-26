@@ -6,6 +6,7 @@ parameters:
     level: 5
 
     paths:
+        - core
         - src
 
     checkModelProperties: true
