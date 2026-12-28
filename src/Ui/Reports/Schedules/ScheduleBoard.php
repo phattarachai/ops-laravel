@@ -33,12 +33,15 @@ final class ScheduleBoard
     /** @var list<string> */
     private const array HEALTH_ORDER = ['failing', 'missed', 'ok', 'no_data'];
 
+    /** How many of a task's last finished runs decide whether it is still failing, see stillFailing(). */
+    private const int RECENT_RUNS = 4;
+
     /**
      * @return list<array<string, mixed>>
      */
     public static function tasks(TimeRange $range): array
     {
-        return OpsCache::remember("schedules:board:{$range->key}", fn (): array => self::freshTasks($range));
+        return OpsCache::remember("schedules:board:v2:{$range->key}", fn (): array => self::freshTasks($range));
     }
 
     /**
@@ -153,6 +156,7 @@ final class ScheduleBoard
         $scheduled = ScheduledTasks::events();
         $stats = self::stats($range);
         $last = self::lastRuns($scheduled);
+        $finished = self::lastFinishedStatuses($scheduled);
         $recent = self::recentRuns();
         $recordingSince = self::recordingSince($scheduled, $recent);
         $excused = [...self::deployWindows(), ...ScheduledTasks::gaps()];
@@ -164,6 +168,7 @@ final class ScheduleBoard
                 $stats->get($task),
                 $last->get($task),
                 self::missed($events, self::startTimes($recent->get($task)), $recordingSince[$task] ?? [], $excused),
+                $finished[$task] ?? [],
             ))
             ->sortBy(fn (array $row): array => [array_search($row['health'], self::HEALTH_ORDER, true), $row['name']])
             ->values()
@@ -173,9 +178,10 @@ final class ScheduleBoard
     /**
      * @param  Collection<int, Event>  $events
      * @param  array{runs: int, failed: int, skipped: int, p95: ?float}|null  $stats
+     * @param  list<ScheduleRunStatus>  $finished  see lastFinishedStatuses()
      * @return array<string, mixed>
      */
-    private static function row(string $task, Collection $events, ?array $stats, ?ScheduleRun $lastRun, ?int $missed): array
+    private static function row(string $task, Collection $events, ?array $stats, ?ScheduleRun $lastRun, ?int $missed, array $finished): array
     {
         $failed = $stats['failed'] ?? 0;
         $expressions = $events->map(fn (Event $event): string => $event->getExpression())->unique()->values()->all();
@@ -194,6 +200,7 @@ final class ScheduleBoard
             'next_due_at' => $nextDue?->toIso8601String(),
             'runs' => $stats['runs'] ?? 0,
             'failed' => $failed,
+            'still_failing' => self::stillFailing($finished),
             'skipped' => $stats['skipped'] ?? 0,
             'missed' => $missed,
             'p95' => Format::duration($p95),
@@ -286,6 +293,47 @@ final class ScheduleBoard
             ->latest('started_at')
             ->latest('id')
             ->limit(1)))->keyBy('task');
+    }
+
+    /**
+     * The status of each task's last finished runs in the missed window, newest first. A running one
+     * is left out: it says nothing yet about whether the task recovered.
+     *
+     * @param  Collection<string, Collection<int, Event>>  $events
+     * @return array<string, list<ScheduleRunStatus>>
+     */
+    private static function lastFinishedStatuses(Collection $events): array
+    {
+        $runs = self::unionAll($events->keys()->map(fn (string $task): Builder => ScheduleRun::query()
+            ->select(['id', 'task', 'status', 'started_at'])
+            ->where('task', $task)
+            ->whereIn('status', [ScheduleRunStatus::Success->value, ScheduleRunStatus::Failed->value])
+            ->where('started_at', '>=', self::missedWindowStart())
+            ->latest('started_at')
+            ->latest('id')
+            ->limit(self::RECENT_RUNS)));
+
+        $statuses = [];
+
+        foreach ($runs->sortByDesc(fn (ScheduleRun $run): array => [$run->started_at->getTimestamp(), $run->id]) as $run) {
+            $statuses[$run->task][] = $run->status;
+        }
+
+        return $statuses;
+    }
+
+    /**
+     * One failure stops counting as soon as a later run succeeds. A task that keeps failing in between,
+     * at least half of its last runs, is still failing even when the latest one succeeded.
+     *
+     * @param  list<ScheduleRunStatus>  $finished  newest first
+     */
+    private static function stillFailing(array $finished): bool
+    {
+        $failed = count(array_filter($finished, fn (ScheduleRunStatus $status): bool => $status === ScheduleRunStatus::Failed));
+
+        return ($finished[0] ?? null) === ScheduleRunStatus::Failed
+            || ($failed > 1 && $failed * 2 >= count($finished));
     }
 
     /**

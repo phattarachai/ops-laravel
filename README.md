@@ -78,6 +78,10 @@ escalates), and resolves after the rule has been clear for a while. Built-in sig
 probing ≥ 3 distinct tenants in 10 minutes, failed logins, one user flooding one route, repeated job failures, and
 scheduled task health.
 
+A page that loads many small files (thumbnails, avatars) can pass 120 requests a minute in normal use. List such routes
+under **Settings › Retention & signals**, or in `signals.user_route_ignore`, and the flood rule never sees them. Their requests
+still show on the Requests page.
+
 A rule's **Remind about warnings** switch (`remind_warnings`) decides whether warning-level incidents get reminders.
 Turn it off and a warning notifies when it opens and when it resolves, while critical incidents keep their reminders.
 The seeded `schedule-health` rule has it off.
@@ -85,8 +89,10 @@ The seeded `schedule-health` rule has it off.
 ### Schedule health
 
 `ops:alerts` publishes each scheduled task's last 24 h as the `schedule.health` probe. The Schedules page shows the
-same numbers. A task is **failing** (critical) when a run failed. It has **missed runs** (warning) when a cron tick had
-no run or skip starting within 5 minutes after it. Three things keep that count honest:
+same numbers. The page marks a task **failing** when any run in the window failed. The probe is critical only while the
+task is still failing: its last finished run failed, or at least half of its last four did (two or more). So the
+incident of a single failure resolves once a later run succeeds. A task has **missed runs** (warning) when a cron tick
+had no run or skip starting within 5 minutes after it. Three things keep that count honest:
 
 - **Changed schedules.** Each cron expression is judged only from its first recorded run on that expression, so moving
   `dailyAt('01:06')` to `dailyAt('03:30')` doesn't count the new 03:30 tick as missed before it has ever run.

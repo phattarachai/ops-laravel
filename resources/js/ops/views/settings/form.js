@@ -1,4 +1,4 @@
-export const LIST_FIELDS = ['channels.mail.recipients', 'recorders.requests.paths', 'recorders.requests.ignore', 'recorders.outgoing.ignore_hosts', 'recorders.jobs.ignore']
+export const LIST_FIELDS = ['channels.mail.recipients', 'recorders.requests.paths', 'recorders.requests.ignore', 'recorders.outgoing.ignore_hosts', 'recorders.jobs.ignore', 'signals.user_route_ignore']
 
 export const STATUS_FIELD = 'recorders.security.statuses'
 

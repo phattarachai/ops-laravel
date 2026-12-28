@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phattarachai\OpsLaravel\Rollup;
 
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 use Phattarachai\OpsCore\Histogram\LatencyHistogram;
 use Phattarachai\OpsLaravel\Buffer\MinuteBuffer;
 use Phattarachai\OpsLaravel\Buffer\MinuteData;
@@ -162,6 +163,7 @@ class RequestStreamRollup extends StreamRollup
     protected function recordBusyUsers(CarbonImmutable $minute, array $rows): void
     {
         $floor = max(1, $this->settings->int('signals.user_route_floor', 30));
+        $ignored = $this->settings->list('signals.user_route_ignore');
         $now = now();
 
         $signals = array_values(array_map(fn (array $row): array => [
@@ -172,7 +174,7 @@ class RequestStreamRollup extends StreamRollup
             'count' => $row['requests'],
             'created_at' => $now,
             'updated_at' => $now,
-        ], array_filter($rows, fn (array $row): bool => $row['requests'] >= $floor)));
+        ], array_filter($rows, fn (array $row): bool => $row['requests'] >= $floor && ! Str::is($ignored, $row['route']))));
 
         foreach (array_chunk($signals, 500) as $chunk) {
             SignalRollup::query()->insert($chunk);

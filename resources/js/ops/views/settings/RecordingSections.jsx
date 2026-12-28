@@ -61,6 +61,7 @@ export function RetentionSection({ form }) {
                     type="number"
                     min={1}
                 />
+                <ListField form={form} path="signals.user_route_ignore" label={t('Routes that are never a flood')} hint={t('One route name or URI per line, * matches anything')} rows={2} />
             </div>
         </Section>
     )

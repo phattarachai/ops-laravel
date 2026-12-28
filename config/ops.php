@@ -179,6 +179,11 @@ return [
 
     'signals' => [
         'user_route_floor' => 30,
+
+        // Routes left out of the `http.user_route` signal, by route name or URI as the Requests page
+        // shows them (`*` matches anything): one page that loads hundreds of thumbnails is not a flood.
+        // Their requests are still recorded.
+        'user_route_ignore' => [],
     ],
 
     'retention' => [

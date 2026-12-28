@@ -166,6 +166,22 @@ it('reads failing from the last run and lists the jobs each run dispatched', fun
             ->where('history.13.status', 'failed'));
 });
 
+it('keeps the probe critical only while a task is still failing', function (array $statuses, ProbeLevel $level): void {
+    foreach ($statuses as $index => $status) {
+        schedulesUiRun(sprintf('2026-09-28 %02d:00:01', 13 - count($statuses) + $index), $status);
+    }
+
+    app(ScheduleHealthProbe::class)->publish();
+
+    expect(ProbeState::query()->where('key', 'ProbeHourly')->sole()->level)->toBe($level)
+        ->and(collect(ScheduleBoard::tasks(TimeRange::fromPreset('24h')))->firstWhere('task', 'ProbeHourly'))->health->toBe('failing');
+})->with([
+    'the latest run failed' => [[ScheduleRunStatus::Success, ScheduleRunStatus::Success, ScheduleRunStatus::Success, ScheduleRunStatus::Failed], ProbeLevel::Critical],
+    'one failure, then a success' => [[ScheduleRunStatus::Failed, ScheduleRunStatus::Success], ProbeLevel::Ok],
+    'every other run fails' => [[ScheduleRunStatus::Failed, ScheduleRunStatus::Success, ScheduleRunStatus::Failed, ScheduleRunStatus::Success], ProbeLevel::Critical],
+    'failed, and the next run is not finished' => [[ScheduleRunStatus::Success, ScheduleRunStatus::Failed, ScheduleRunStatus::Running], ProbeLevel::Critical],
+]);
+
 it('answers 404 for a token of a task that is not scheduled', function (): void {
     $this->get(route('ops.schedules.show', ['token' => Format::base64url('GhostTask')]))->assertNotFound();
 });
