@@ -33,6 +33,8 @@ export default {
     'One pattern per line': 'บรรทัดละหนึ่ง pattern',
     'Outgoing HTTP calls': 'HTTP call ขาออก',
     'Ignore hosts': 'Host ที่ไม่บันทึก',
+    'Routes that are never a flood': 'route ที่เรียกถี่ได้ ไม่ต้องเตือน',
+    'One route name or URI per line, * matches anything': 'บรรทัดละหนึ่งชื่อ route หรือ URI ใช้ * แทนอะไรก็ได้',
     'One host per line': 'บรรทัดละหนึ่ง host',
     'Queued jobs': 'Job ในคิว',
     'Ignore job classes': 'Job class ที่ไม่บันทึก',

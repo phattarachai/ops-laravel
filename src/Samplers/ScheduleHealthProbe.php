@@ -15,8 +15,9 @@ use Phattarachai\OpsLaravel\Ui\Reports\Schedules\ScheduleBoard;
 use Phattarachai\OpsLaravel\Ui\TimeRange;
 
 /**
- * Publishes each scheduled task's health over the last 24 h as the `schedule.health` probe
- * (failing = critical, missed runs = warning), so a state rule can alert on it.
+ * Publishes each scheduled task's health as the `schedule.health` probe, so a state rule can alert on
+ * it: critical while the task is still failing, warning for runs missed in the last 24 h. A failure
+ * the task has recovered from stays on the Schedules page but no longer holds the incident open.
  */
 final class ScheduleHealthProbe
 {
@@ -40,17 +41,18 @@ final class ScheduleHealthProbe
         $tasks = array_filter(ScheduleBoard::tasks(TimeRange::fromPreset('24h')), fn (array $task): bool => ! $task['silenced']);
 
         foreach ($tasks as $task) {
-            Ops::probe(BuiltInSignals::SCHEDULE_HEALTH, $task['task'], $this->level($task['health']), (float) ($task['missed'] ?? 0), $this->message($task));
+            Ops::probe(BuiltInSignals::SCHEDULE_HEALTH, $task['task'], $this->level($task), (float) ($task['missed'] ?? 0), $this->message($task));
         }
 
         return count($tasks);
     }
 
-    private function level(string $health): ProbeLevel
+    /** @param  array<string, mixed>  $task */
+    private function level(array $task): ProbeLevel
     {
-        return match ($health) {
-            'failing' => ProbeLevel::Critical,
-            'missed' => ProbeLevel::Warning,
+        return match (true) {
+            $task['still_failing'] => ProbeLevel::Critical,
+            ($task['missed'] ?? 0) > 0 => ProbeLevel::Warning,
             default => ProbeLevel::Ok,
         };
     }
@@ -58,9 +60,9 @@ final class ScheduleHealthProbe
     /** @param  array<string, mixed>  $task */
     private function message(array $task): string
     {
-        return match ($task['health']) {
-            'failing' => "{$task['task']} failed {$task['failed']}×",
-            'missed' => "{$task['task']} missed {$task['missed']} run(s)",
+        return match (true) {
+            $task['still_failing'] => "{$task['task']} failed {$task['failed']}×",
+            ($task['missed'] ?? 0) > 0 => "{$task['task']} missed {$task['missed']} run(s)",
             default => (string) $task['task'],
         };
     }

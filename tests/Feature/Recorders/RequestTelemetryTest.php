@@ -114,6 +114,19 @@ it('writes busy user × route minutes as a signal for the rate rule', function (
         ->toBe(['user:9|things.show' => 3]);
 });
 
+it('leaves the ignored routes out of the busy-user signal but still records their requests', function (): void {
+    app(OpsSettings::class)->set('signals.user_route_floor', 1);
+    app(OpsSettings::class)->set('signals.user_route_ignore', ['things.*']);
+
+    $this->actingAs(actingUser(9))->getJson('api/things/1');
+    $this->actingAs(actingUser(9))->getJson('api/limited');
+
+    rollupAt('2026-10-08 10:16:05');
+
+    expect(SignalRollup::query()->where('signal', BuiltInSignals::USER_ROUTE)->pluck('key')->all())->toBe(['user:9|api/limited'])
+        ->and(UserRequestRollup::query()->where('route', 'things.show')->sole()->requests)->toBe(1);
+});
+
 it('skips the dashboard, ignored paths and disabled recording', function (): void {
     $this->get('ops/home');
     app(OpsSettings::class)->set('recorders.requests.ignore', ['api/limited']);

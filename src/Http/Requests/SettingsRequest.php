@@ -35,6 +35,7 @@ final class SettingsRequest extends FormRequest
         'recorders.security.enabled' => 'bool',
         'recorders.security.statuses' => 'statuses',
         'signals.user_route_floor' => 'int',
+        'signals.user_route_ignore' => 'list',
         'retention.minute_days' => 'int',
         'retention.hour_days' => 'int',
         'retention.user_days' => 'int',
