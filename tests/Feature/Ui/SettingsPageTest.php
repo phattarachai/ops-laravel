@@ -32,7 +32,7 @@ function settingsPayload(array $overrides = []): array
             'schedule' => ['enabled' => true],
             'security' => ['enabled' => true, 'statuses' => [401, 403, 404, 419, 429]],
         ],
-        'signals' => ['user_route_floor' => 30],
+        'signals' => ['user_route_floor' => 30, 'user_route_ignore' => []],
         'retention' => ['minute_days' => 7, 'hour_days' => 365, 'user_days' => 30, 'runs_days' => 30, 'signal_days' => 7],
     ];
 
